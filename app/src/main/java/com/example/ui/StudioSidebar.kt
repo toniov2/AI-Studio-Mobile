@@ -193,6 +193,9 @@ fun StudioSidebar(
                         }
                     } else {
                         LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -212,6 +215,9 @@ fun StudioSidebar(
         } else {
             val userPresets = (presetsState as? CloudUiState.Success)?.data.orEmpty()
             LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

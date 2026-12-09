@@ -108,31 +108,39 @@ class StudioTtsController(context: Context) {
     private var tts: TextToSpeech? = null
 
     init {
-        tts = TextToSpeech(context.applicationContext) { status ->
-            isReady = (status == TextToSpeech.SUCCESS)
-            if (isReady) {
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
-                    override fun onDone(utteranceId: String?) {
-                        if (_speakingMessageId.value == utteranceId) {
-                            _speakingMessageId.value = null
-                        }
-                    }
+        tts = try {
+            TextToSpeech(context.applicationContext) { status ->
+                isReady = (status == TextToSpeech.SUCCESS)
+                if (isReady) {
+                    try {
+                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) = Unit
+                            override fun onDone(utteranceId: String?) {
+                                if (_speakingMessageId.value == utteranceId) {
+                                    _speakingMessageId.value = null
+                                }
+                            }
 
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        if (_speakingMessageId.value == utteranceId) {
-                            _speakingMessageId.value = null
-                        }
-                    }
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                if (_speakingMessageId.value == utteranceId) {
+                                    _speakingMessageId.value = null
+                                }
+                            }
 
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        if (_speakingMessageId.value == utteranceId) {
-                            _speakingMessageId.value = null
-                        }
+                            override fun onError(utteranceId: String?, errorCode: Int) {
+                                if (_speakingMessageId.value == utteranceId) {
+                                    _speakingMessageId.value = null
+                                }
+                            }
+                        })
+                    } catch (_: Throwable) {
                     }
-                })
+                }
             }
+        } catch (_: Throwable) {
+            isReady = false
+            null
         }
     }
 
