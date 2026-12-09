@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,19 +39,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.StudioCodeTextStyle
 import kotlinx.coroutines.delay
 
-private sealed interface MarkdownBlock {
+internal sealed interface MarkdownBlock {
     data class Prose(val text: String) : MarkdownBlock
     data class Code(val language: String, val code: String) : MarkdownBlock
     data class Table(val headers: List<String>, val rows: List<List<String>>) : MarkdownBlock
@@ -205,6 +212,8 @@ private fun MarkdownTableCard(
     val colCount = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
     val codeFg = MaterialTheme.colorScheme.primary
+    val linkColor = MaterialTheme.colorScheme.primary
+    val uriHandler = LocalUriHandler.current
 
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -217,7 +226,6 @@ private fun MarkdownTableCard(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
         ) {
-            // Header row
             Row(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -231,7 +239,7 @@ private fun MarkdownTableCard(
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = buildInlineAnnotated(cellText, codeBg, codeFg),
+                            text = buildInlineAnnotated(cellText, codeBg, codeFg, linkColor, uriHandler),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -248,7 +256,6 @@ private fun MarkdownTableCard(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Data rows
             rows.forEachIndexed { rowIdx, row ->
                 val rowBg = if (rowIdx % 2 == 1) {
                     MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)
@@ -268,7 +275,7 @@ private fun MarkdownTableCard(
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = buildInlineAnnotated(cellText, codeBg, codeFg),
+                                text = buildInlineAnnotated(cellText, codeBg, codeFg, linkColor, uriHandler),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -295,6 +302,9 @@ private fun MarkdownTableCard(
 private fun QuoteBlockCard(text: String) {
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
     val codeFg = MaterialTheme.colorScheme.primary
+    val linkColor = MaterialTheme.colorScheme.primary
+    val uriHandler = LocalUriHandler.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -311,7 +321,7 @@ private fun QuoteBlockCard(text: String) {
                 .background(MaterialTheme.colorScheme.primary)
         )
         Text(
-            text = buildInlineAnnotated(text, codeBg, codeFg),
+            text = buildInlineAnnotated(text, codeBg, codeFg, linkColor, uriHandler),
             style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -324,6 +334,8 @@ private fun ProseBlock(text: String) {
     val lines = remember(text) { text.lines() }
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
     val codeFg = MaterialTheme.colorScheme.primary
+    val linkColor = MaterialTheme.colorScheme.primary
+    val uriHandler = LocalUriHandler.current
     val numberedListRegex = remember { Regex("^(\\d+\\.)\\s+(.*)$") }
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -332,26 +344,75 @@ private fun ProseBlock(text: String) {
             val numberedMatch = numberedListRegex.matchEntire(trimmed)
             when {
                 trimmed.isBlank() -> Unit
+                trimmed.startsWith("#### ") -> {
+                    Text(
+                        text = buildInlineAnnotated(trimmed.removePrefix("#### "), codeBg, codeFg, linkColor, uriHandler),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 trimmed.startsWith("### ") -> {
                     Text(
-                        text = buildInlineAnnotated(trimmed.removePrefix("### "), codeBg, codeFg),
+                        text = buildInlineAnnotated(trimmed.removePrefix("### "), codeBg, codeFg, linkColor, uriHandler),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 trimmed.startsWith("## ") -> {
                     Text(
-                        text = buildInlineAnnotated(trimmed.removePrefix("## "), codeBg, codeFg),
+                        text = buildInlineAnnotated(trimmed.removePrefix("## "), codeBg, codeFg, linkColor, uriHandler),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 trimmed.startsWith("# ") -> {
                     Text(
-                        text = buildInlineAnnotated(trimmed.removePrefix("# "), codeBg, codeFg),
+                        text = buildInlineAnnotated(trimmed.removePrefix("# "), codeBg, codeFg, linkColor, uriHandler),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+                trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.padding(start = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckBox,
+                            contentDescription = "Выполнено",
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier
+                                .padding(top = 3.dp)
+                                .size(18.dp)
+                        )
+                        Text(
+                            text = buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                trimmed.startsWith("- [ ] ") -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.padding(start = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckBoxOutlineBlank,
+                            contentDescription = "Не выполнено",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = 3.dp)
+                                .size(18.dp)
+                        )
+                        Text(
+                            text = buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
                     Row(
@@ -364,7 +425,7 @@ private fun ProseBlock(text: String) {
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = buildInlineAnnotated(trimmed.drop(2), codeBg, codeFg),
+                            text = buildInlineAnnotated(trimmed.drop(2), codeBg, codeFg, linkColor, uriHandler),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -381,7 +442,7 @@ private fun ProseBlock(text: String) {
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = buildInlineAnnotated(numberedMatch.groupValues[2], codeBg, codeFg),
+                            text = buildInlineAnnotated(numberedMatch.groupValues[2], codeBg, codeFg, linkColor, uriHandler),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -389,7 +450,7 @@ private fun ProseBlock(text: String) {
                 }
                 else -> {
                     Text(
-                        text = buildInlineAnnotated(rawLine, codeBg, codeFg),
+                        text = buildInlineAnnotated(rawLine, codeBg, codeFg, linkColor, uriHandler),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -399,7 +460,7 @@ private fun ProseBlock(text: String) {
     }
 }
 
-private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
+internal fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
     val blocks = mutableListOf<MarkdownBlock>()
     val lines = input.lines()
     val proseBuffer = StringBuilder()
@@ -443,7 +504,6 @@ private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             continue
         }
 
-        // Check Markdown Table: header line with '|', followed by separator line with '---' and '|'
         if (isPipeTableRow(trimmed) && i + 1 < lines.size && isPipeTableSeparator(lines[i + 1].trim())) {
             flushProse()
             val headers = splitPipeRow(trimmed)
@@ -457,7 +517,6 @@ private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             continue
         }
 
-        // Horizontal divider
         if (trimmed == "---" || trimmed == "***" || trimmed == "___") {
             flushProse()
             blocks.add(MarkdownBlock.Divider)
@@ -465,7 +524,6 @@ private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             continue
         }
 
-        // Blockquote
         if (trimmed.startsWith("> ")) {
             flushProse()
             val quoteLines = mutableListOf<String>()
@@ -510,11 +568,46 @@ private fun splitPipeRow(line: String): List<String> {
 private fun buildInlineAnnotated(
     text: String,
     inlineCodeBg: Color,
-    inlineCodeFg: Color
+    inlineCodeFg: Color,
+    linkColor: Color,
+    uriHandler: UriHandler
 ): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < text.length) {
         when {
+            text[i] == '[' -> {
+                val closeBracket = text.indexOf("](", i + 1)
+                val closeParen = if (closeBracket != -1) text.indexOf(')', closeBracket + 2) else -1
+                if (closeBracket != -1 && closeParen != -1) {
+                    val label = text.substring(i + 1, closeBracket)
+                    val url = text.substring(closeBracket + 2, closeParen).trim()
+                    if (label.isNotEmpty() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                        val link = LinkAnnotation.Url(
+                            url = url,
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = linkColor,
+                                    textDecoration = TextDecoration.Underline,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            ),
+                            linkInteractionListener = {
+                                runCatching { uriHandler.openUri(url) }
+                            }
+                        )
+                        withLink(link) {
+                            append(label)
+                        }
+                        i = closeParen + 1
+                    } else {
+                        append('[')
+                        i++
+                    }
+                } else {
+                    append('[')
+                    i++
+                }
+            }
             text.startsWith("**", i) -> {
                 val end = text.indexOf("**", i + 2)
                 if (end != -1) {
@@ -557,9 +650,9 @@ private fun buildInlineAnnotated(
                     i++
                 }
             }
-            text[i] == '*' && (i + 1 < text.length && text[i + 1] != '*') -> {
+            text[i] == '*' && (i + 1 < text.length && text[i + 1] != '*' && !text[i + 1].isWhitespace()) -> {
                 val end = text.indexOf('*', i + 1)
-                if (end != -1) {
+                if (end != -1 && end > i + 1 && !text[end - 1].isWhitespace()) {
                     withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
                         append(text.substring(i + 1, end))
                     }
@@ -581,9 +674,11 @@ private val CODE_KEYWORDS = setOf(
     "fun", "val", "var", "class", "object", "interface", "enum", "sealed", "data",
     "suspend", "override", "private", "public", "internal", "return", "if", "else",
     "when", "for", "while", "try", "catch", "finally", "import", "package", "true",
-    "false", "null", "def", "async", "await", "from", "as", "with", "yield",
-    "lambda", "const", "let", "function", "export", "SELECT", "FROM", "WHERE",
-    "INSERT", "UPDATE", "DELETE", "JOIN", "GROUP", "ORDER", "BY", "select", "from", "where"
+    "false", "null", "def", "elif", "None", "True", "False", "print", "async", "await",
+    "from", "as", "with", "yield", "lambda", "const", "let", "function", "export",
+    "default", "type", "curl", "echo", "if", "then", "fi", "done", "SELECT", "FROM",
+    "WHERE", "INSERT", "UPDATE", "DELETE", "CREATE", "TABLE", "JOIN", "GROUP",
+    "ORDER", "BY", "select", "from", "where"
 )
 
 private fun highlightCode(
@@ -599,14 +694,12 @@ private fun highlightCode(
         while (i < line.length) {
             val ch = line[i]
             when {
-                // Single-line comment // or #
                 !isJson && (line.startsWith("//", i) || (ch == '#' && (i == 0 || line[i - 1].isWhitespace()))) -> {
                     withStyle(SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic)) {
                         append(line.substring(i))
                     }
                     i = line.length
                 }
-                // Quoted string
                 ch == '"' || ch == '\'' -> {
                     val quote = ch
                     var end = i + 1
@@ -632,7 +725,6 @@ private fun highlightCode(
                     }
                     i = end
                 }
-                // Annotation @Word
                 ch == '@' && i + 1 < line.length && line[i + 1].isLetter() -> {
                     var end = i + 1
                     while (end < line.length && (line[end].isLetterOrDigit() || line[end] == '_')) {
@@ -643,7 +735,6 @@ private fun highlightCode(
                     }
                     i = end
                 }
-                // Number literal
                 ch.isDigit() && (i == 0 || !line[i - 1].isLetterOrDigit()) -> {
                     var end = i
                     while (end < line.length && (line[end].isLetterOrDigit() || line[end] == '.' || line[end] == '_')) {
@@ -654,7 +745,6 @@ private fun highlightCode(
                     }
                     i = end
                 }
-                // Identifier / Keyword
                 ch.isLetter() || ch == '_' -> {
                     var end = i
                     while (end < line.length && (line[end].isLetterOrDigit() || line[end] == '_')) {

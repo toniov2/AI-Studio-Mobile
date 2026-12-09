@@ -5,27 +5,36 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import com.example.model.AttachmentKind
 import com.example.model.ChatMessage
+import com.example.model.GroundingSource
 import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
+import com.example.model.MessageTelemetry
 import com.example.model.PendingAttachment
 import com.example.model.StudioAspectRatio
+import com.example.model.StudioImageModelOption
+import com.example.model.StudioImageResolution
 import com.example.model.StudioModelOption
+import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
+import com.example.model.TokenUsageSummary
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.AspectRatio
+import com.google.firebase.ai.type.CodeExecutionResultPart
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ContentBlockedException
+import com.google.firebase.ai.type.ExecutableCodePart
 import com.google.firebase.ai.type.ImageConfig
 import com.google.firebase.ai.type.ImagePart
-import com.google.firebase.ai.type.ImageSize
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ResponseModality
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.TextPart
-import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -40,7 +49,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "GeminiStudioRepo"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val PRIMARY_TIMEOUT_MS = 30_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
 
@@ -58,12 +67,32 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
+data class StudioInferenceParams(
+    val model: StudioModelOption,
+    val thinkingLevel: StudioThinkingLevel,
+    val includeThoughts: Boolean = false,
+    val temperature: Double = 1.0,
+    val topP: Double = 0.95,
+    val maxOutputTokens: Int = 4096,
+    val stopSequences: List<String> = emptyList(),
+    val systemInstruction: String = "",
+    val enableGoogleSearch: Boolean = false,
+    val enableUrlContext: Boolean = false,
+    val enableCodeExecution: Boolean = false,
+    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD
+)
+
 sealed interface StreamEvent {
-    data class Chunk(val accumulatedText: String, val activeModelId: String) : StreamEvent
+    data class Chunk(
+        val accumulatedText: String,
+        val accumulatedThoughts: String,
+        val activeModelId: String
+    ) : StreamEvent
+
     data class Completed(
         val fullText: String,
         val modelUsed: String,
-        val durationMs: Long
+        val telemetry: MessageTelemetry
     ) : StreamEvent
 }
 
@@ -71,36 +100,51 @@ data class GeneratedImageResult(
     val bitmap: Bitmap,
     val caption: String,
     val modelUsed: String,
-    val durationMs: Long
+    val durationMs: Long,
+    val tokenUsage: TokenUsageSummary?
 )
 
 class GeminiStudioRepository {
     // Lazy anchor ensures Firebase.ai is only evaluated upon inference, never at construction time.
     private val defaultModelAnchor: GenerativeModel by lazy {
         buildChatModel(
-            modelOption = StudioModelOption.GEMINI_4_HYDROGEN,
-            thinkingLevel = StudioThinkingLevel.LOW,
-            temperature = 1.0,
-            systemInstruction = ""
+            StudioInferenceParams(
+                model = StudioModelOption.GEMINI_4_HYDROGEN,
+                thinkingLevel = StudioThinkingLevel.LOW
+            )
         )
     }
 
-    private fun buildChatModel(
-        modelOption: StudioModelOption,
-        thinkingLevel: StudioThinkingLevel,
-        temperature: Double,
-        systemInstruction: String
-    ): GenerativeModel {
-        val safeLevel = modelOption.coerceThinkingLevel(thinkingLevel)
-        val trimmedSystem = systemInstruction.trim()
+    private fun buildToolsList(params: StudioInferenceParams): List<Tool> {
+        val tools = mutableListOf<Tool>()
+        if (params.enableGoogleSearch) tools.add(Tool.googleSearch())
+        if (params.enableUrlContext) tools.add(Tool.urlContext())
+        if (params.enableCodeExecution) tools.add(Tool.codeExecution())
+        return tools
+    }
+
+    private fun buildChatModel(params: StudioInferenceParams): GenerativeModel {
+        val safeLevel = params.model.coerceThinkingLevel(params.thinkingLevel)
+        val trimmedSystem = params.systemInstruction.trim()
+        val tools = buildToolsList(params)
+        val stops = params.stopSequences.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+
         return Firebase.ai.generativeModel(
-            modelName = modelOption.modelId,
+            modelName = params.model.modelId,
             generationConfig = generationConfig {
-                this.temperature = temperature.coerceIn(0.0, 2.0).toFloat()
+                temperature = params.temperature.coerceIn(0.0, 2.0).toFloat()
+                topP = params.topP.coerceIn(0.05, 1.0).toFloat()
+                maxOutputTokens = params.maxOutputTokens.coerceIn(128, 16384)
+                if (stops.isNotEmpty()) {
+                    stopSequences = stops
+                }
                 thinkingConfig = thinkingConfig {
-                    this.thinkingLevel = safeLevel.toSdkThinkingLevel()
+                    thinkingLevel = safeLevel.toSdkThinkingLevel()
+                    includeThoughts = params.includeThoughts
                 }
             },
+            safetySettings = params.safetyPreset.toSafetySettings(),
+            tools = tools.ifEmpty { null },
             systemInstruction = if (trimmedSystem.isNotEmpty()) {
                 content { text(trimmedSystem) }
             } else {
@@ -110,25 +154,30 @@ class GeminiStudioRepository {
     }
 
     private fun buildStructuredJsonModel(
-        modelOption: StudioModelOption,
-        thinkingLevel: StudioThinkingLevel,
-        temperature: Double,
-        systemInstruction: String,
+        params: StudioInferenceParams,
         schema: Schema
     ): GenerativeModel {
-        val safeLevel = modelOption.coerceThinkingLevel(thinkingLevel)
-        val trimmedSystem = systemInstruction.trim()
+        val safeLevel = params.model.coerceThinkingLevel(params.thinkingLevel)
+        val trimmedSystem = params.systemInstruction.trim()
+        val stops = params.stopSequences.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+
         return Firebase.ai.generativeModel(
-            modelName = modelOption.modelId,
+            modelName = params.model.modelId,
             generationConfig = generationConfig {
-                this.temperature = temperature.coerceIn(0.0, 2.0).toFloat()
+                temperature = params.temperature.coerceIn(0.0, 2.0).toFloat()
+                topP = params.topP.coerceIn(0.05, 1.0).toFloat()
                 responseMimeType = "application/json"
                 responseSchema = schema
-                maxOutputTokens = 4096
+                maxOutputTokens = params.maxOutputTokens.coerceIn(512, 8192)
+                if (stops.isNotEmpty()) {
+                    stopSequences = stops
+                }
                 thinkingConfig = thinkingConfig {
-                    this.thinkingLevel = safeLevel.toSdkThinkingLevel()
+                    thinkingLevel = safeLevel.toSdkThinkingLevel()
+                    includeThoughts = params.includeThoughts
                 }
             },
+            safetySettings = params.safetyPreset.toSafetySettings(),
             systemInstruction = if (trimmedSystem.isNotEmpty()) {
                 content { text(trimmedSystem) }
             } else {
@@ -195,29 +244,30 @@ class GeminiStudioRepository {
         historyMessages: List<ChatMessage>,
         promptText: String,
         attachments: List<PendingAttachment>,
-        selectedModel: StudioModelOption,
-        thinkingLevel: StudioThinkingLevel,
-        temperature: Double,
-        systemInstruction: String
+        params: StudioInferenceParams,
+        allowFallback: Boolean = true
     ): Flow<StreamEvent> = flow {
         val startedAt = System.currentTimeMillis()
-        val primaryModel = if (
-            selectedModel == StudioModelOption.GEMINI_4_HYDROGEN &&
-            thinkingLevel == StudioThinkingLevel.LOW &&
-            temperature == 1.0 &&
-            systemInstruction.isBlank()
-        ) {
-            defaultModelAnchor
-        } else {
-            buildChatModel(selectedModel, thinkingLevel, temperature, systemInstruction)
-        }
+        val isDefaultAnchor = params.model == StudioModelOption.GEMINI_4_HYDROGEN &&
+            params.thinkingLevel == StudioThinkingLevel.LOW &&
+            !params.includeThoughts &&
+            params.temperature == 1.0 &&
+            params.topP == 0.95 &&
+            params.maxOutputTokens == 4096 &&
+            params.stopSequences.isEmpty() &&
+            params.systemInstruction.isBlank() &&
+            !params.enableGoogleSearch &&
+            !params.enableUrlContext &&
+            !params.enableCodeExecution &&
+            params.safetyPreset == StudioSafetyPreset.STANDARD
 
-        val fallbackModel = if (selectedModel != StudioModelOption.GEMINI_3_5_FLASH_LITE) {
+        val primaryModel = if (isDefaultAnchor) defaultModelAnchor else buildChatModel(params)
+        val fallbackModel = if (allowFallback && params.model != StudioModelOption.GEMINI_3_5_FLASH_LITE) {
             buildChatModel(
-                modelOption = StudioModelOption.GEMINI_3_5_FLASH_LITE,
-                thinkingLevel = StudioThinkingLevel.MINIMAL,
-                temperature = temperature,
-                systemInstruction = systemInstruction
+                params.copy(
+                    model = StudioModelOption.GEMINI_3_5_FLASH_LITE,
+                    thinkingLevel = StudioThinkingLevel.MINIMAL
+                )
             )
         } else {
             null
@@ -226,28 +276,122 @@ class GeminiStudioRepository {
         val sdkHistory = mapHistoryToSdk(historyMessages)
         val userContent = buildMultimodalUserContent(promptText, attachments)
 
+        val thoughtsBuf = StringBuilder()
+        val answerBuf = StringBuilder()
+        val codeBlocksBuf = StringBuilder()
+        var lastUsage: TokenUsageSummary? = null
+        val searchQueries = linkedSetOf<String>()
+        val groundingSources = linkedMapOf<String, GroundingSource>()
+        val retrievedUrls = linkedSetOf<String>()
+
         suspend fun runAttempt(model: GenerativeModel, modelId: String, timeoutMs: Long): String {
+            thoughtsBuf.clear()
+            answerBuf.clear()
+            codeBlocksBuf.clear()
+            lastUsage = null
+            searchQueries.clear()
+            groundingSources.clear()
+            retrievedUrls.clear()
+
             return withTimeout(timeoutMs) {
                 val chat = model.startChat(history = sdkHistory)
-                val buffer = StringBuilder()
                 chat.sendMessageStream(userContent).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
-                        emit(StreamEvent.Chunk(buffer.toString(), modelId))
+                    val candidate = chunk.candidates.firstOrNull()
+                    val parts = candidate?.content?.parts.orEmpty()
+
+                    if (parts.isNotEmpty()) {
+                        for (part in parts) {
+                            when (part) {
+                                is TextPart -> {
+                                    if (part.isThought) {
+                                        thoughtsBuf.append(part.text)
+                                    } else {
+                                        answerBuf.append(part.text)
+                                    }
+                                }
+                                is ExecutableCodePart -> {
+                                    val lang = part.language.lowercase().ifBlank { "python" }
+                                    codeBlocksBuf.append("\n\n```$lang\n${part.code.trimEnd()}\n```\n")
+                                }
+                                is CodeExecutionResultPart -> {
+                                    val label = if (part.executionSucceeded()) "Результат выполнения" else "Ошибка выполнения (${part.outcome})"
+                                    if (part.output.isNotBlank()) {
+                                        codeBlocksBuf.append("\n**$label:**\n```text\n${part.output.trimEnd()}\n```\n")
+                                    }
+                                }
+                                else -> Unit
+                            }
+                        }
+                    } else {
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            answerBuf.append(delta)
+                        }
+                        chunk.thoughtSummary?.takeIf { it.isNotBlank() }?.let { summary ->
+                            if (thoughtsBuf.isEmpty()) thoughtsBuf.append(summary)
+                        }
+                    }
+
+                    chunk.usageMetadata?.let { u ->
+                        lastUsage = TokenUsageSummary(
+                            promptTokens = u.promptTokenCount,
+                            candidatesTokens = u.candidatesTokenCount ?: 0,
+                            thoughtsTokens = u.thoughtsTokenCount,
+                            totalTokens = u.totalTokenCount
+                        )
+                    }
+
+                    candidate?.groundingMetadata?.let { gm ->
+                        gm.webSearchQueries.forEach { q ->
+                            if (q.isNotBlank()) searchQueries.add(q)
+                        }
+                        gm.groundingChunks.forEach { gc ->
+                            gc.web?.let { web ->
+                                val uri = web.uri
+                                if (!uri.isNullOrBlank()) {
+                                    groundingSources[uri] = GroundingSource(
+                                        title = web.title?.ifBlank { web.domain ?: uri } ?: uri,
+                                        domain = web.domain.orEmpty(),
+                                        uri = uri
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    candidate?.urlContextMetadata?.urlMetadata?.forEach { um ->
+                        um.retrievedUrl?.takeIf { it.isNotBlank() }?.let { retrievedUrls.add(it) }
+                    }
+
+                    val combinedLive = buildString {
+                        append(answerBuf)
+                        if (codeBlocksBuf.isNotEmpty()) append(codeBlocksBuf)
+                    }
+                    if (combinedLive.isNotEmpty() || thoughtsBuf.isNotEmpty()) {
+                        emit(
+                            StreamEvent.Chunk(
+                                accumulatedText = combinedLive,
+                                accumulatedThoughts = thoughtsBuf.toString(),
+                                activeModelId = modelId
+                            )
+                        )
                     }
                 }
-                buffer.toString()
+
+                buildString {
+                    append(answerBuf)
+                    if (codeBlocksBuf.isNotEmpty()) append(codeBlocksBuf)
+                }.trim()
             }
         }
 
-        var usedModelId = selectedModel.modelId
+        var usedModelId = params.model.modelId
         val resultText = try {
-            runAttempt(primaryModel, selectedModel.modelId, PRIMARY_TIMEOUT_MS)
+            runAttempt(primaryModel, params.model.modelId, PRIMARY_TIMEOUT_MS)
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (fallbackModel == null) throw e
-            Log.w(TAG, "Primary model ${selectedModel.modelId} timed out; falling back", e)
+            Log.w(TAG, "Primary model ${params.model.modelId} timed out; falling back", e)
             usedModelId = StudioModelOption.GEMINI_3_5_FLASH_LITE.modelId
             runAttempt(fallbackModel, usedModelId, FALLBACK_TIMEOUT_MS)
         } catch (e: CancellationException) {
@@ -256,64 +400,96 @@ class GeminiStudioRepository {
             if (fallbackModel == null || !isTransientAiFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary model ${selectedModel.modelId} hit transient error; falling back", e)
+            Log.w(TAG, "Primary model ${params.model.modelId} hit transient error; falling back", e)
             usedModelId = StudioModelOption.GEMINI_3_5_FLASH_LITE.modelId
             runAttempt(fallbackModel, usedModelId, FALLBACK_TIMEOUT_MS)
         }
 
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
-        emit(StreamEvent.Completed(resultText, usedModelId, elapsed))
+        emit(
+            StreamEvent.Completed(
+                fullText = resultText,
+                modelUsed = usedModelId,
+                telemetry = MessageTelemetry(
+                    durationMs = elapsed,
+                    thoughtsText = thoughtsBuf.toString().trim(),
+                    tokenUsage = lastUsage,
+                    webSearchQueries = searchQueries.toList(),
+                    groundingSources = groundingSources.values.toList(),
+                    retrievedUrls = retrievedUrls.toList()
+                )
+            )
+        )
     }
 
     fun streamStructuredJsonTurn(
         promptText: String,
         attachments: List<PendingAttachment>,
         schemaFields: List<JsonSchemaField>,
-        selectedModel: StudioModelOption,
-        thinkingLevel: StudioThinkingLevel,
-        temperature: Double,
-        systemInstruction: String
+        params: StudioInferenceParams
     ): Flow<StreamEvent> = flow {
         val startedAt = System.currentTimeMillis()
         val schema = buildSdkSchema(schemaFields)
-        val primaryModel = buildStructuredJsonModel(
-            modelOption = selectedModel,
-            thinkingLevel = thinkingLevel,
-            temperature = temperature,
-            systemInstruction = systemInstruction,
-            schema = schema
-        )
-        val fallbackModel = if (selectedModel != StudioModelOption.GEMINI_3_5_FLASH_LITE) {
+        val primaryModel = buildStructuredJsonModel(params, schema)
+        val fallbackModel = if (params.model != StudioModelOption.GEMINI_3_5_FLASH_LITE) {
             buildStructuredJsonModel(
-                modelOption = StudioModelOption.GEMINI_3_5_FLASH_LITE,
-                thinkingLevel = StudioThinkingLevel.MINIMAL,
-                temperature = temperature,
-                systemInstruction = systemInstruction,
-                schema = schema
+                params.copy(
+                    model = StudioModelOption.GEMINI_3_5_FLASH_LITE,
+                    thinkingLevel = StudioThinkingLevel.MINIMAL
+                ),
+                schema
             )
         } else {
             null
         }
 
         val userContent = buildMultimodalUserContent(promptText, attachments)
+        val thoughtsBuf = StringBuilder()
+        var lastUsage: TokenUsageSummary? = null
 
         suspend fun runAttempt(model: GenerativeModel, modelId: String, timeoutMs: Long): String {
+            thoughtsBuf.clear()
+            lastUsage = null
             return withTimeout(timeoutMs) {
                 val buffer = StringBuilder()
                 model.generateContentStream(userContent).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
-                        emit(StreamEvent.Chunk("```json\n$buffer\n```", modelId))
+                    val parts = chunk.candidates.firstOrNull()?.content?.parts.orEmpty()
+                    if (parts.isNotEmpty()) {
+                        for (part in parts) {
+                            if (part is TextPart) {
+                                if (part.isThought) thoughtsBuf.append(part.text)
+                                else buffer.append(part.text)
+                            }
+                        }
+                    } else {
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) buffer.append(delta)
+                    }
+                    chunk.usageMetadata?.let { u ->
+                        lastUsage = TokenUsageSummary(
+                            promptTokens = u.promptTokenCount,
+                            candidatesTokens = u.candidatesTokenCount ?: 0,
+                            thoughtsTokens = u.thoughtsTokenCount,
+                            totalTokens = u.totalTokenCount
+                        )
+                    }
+                    if (buffer.isNotEmpty() || thoughtsBuf.isNotEmpty()) {
+                        emit(
+                            StreamEvent.Chunk(
+                                accumulatedText = "```json\n$buffer\n```",
+                                accumulatedThoughts = thoughtsBuf.toString(),
+                                activeModelId = modelId
+                            )
+                        )
                     }
                 }
                 buffer.toString()
             }
         }
 
-        var usedModelId = selectedModel.modelId
+        var usedModelId = params.model.modelId
         val rawJson = try {
-            runAttempt(primaryModel, selectedModel.modelId, PRIMARY_TIMEOUT_MS)
+            runAttempt(primaryModel, params.model.modelId, PRIMARY_TIMEOUT_MS)
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (fallbackModel == null) throw e
@@ -330,13 +506,25 @@ class GeminiStudioRepository {
         val prettyJson = formatJsonSafely(rawJson)
         val formattedOutput = "```json\n$prettyJson\n```"
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
-        emit(StreamEvent.Completed(formattedOutput, usedModelId, elapsed))
+        emit(
+            StreamEvent.Completed(
+                fullText = formattedOutput,
+                modelUsed = usedModelId,
+                telemetry = MessageTelemetry(
+                    durationMs = elapsed,
+                    thoughtsText = thoughtsBuf.toString().trim(),
+                    tokenUsage = lastUsage
+                )
+            )
+        )
     }
 
     suspend fun generateOrEditImage(
         promptText: String,
         attachments: List<PendingAttachment>,
-        aspectRatio: StudioAspectRatio
+        imageModelOption: StudioImageModelOption,
+        aspectRatio: StudioAspectRatio,
+        resolution: StudioImageResolution
     ): GeneratedImageResult {
         val startedAt = System.currentTimeMillis()
         val sdkAspect = when (aspectRatio) {
@@ -349,16 +537,15 @@ class GeminiStudioRepository {
 
         val config = generationConfig {
             responseModalities = listOf(ResponseModality.IMAGE, ResponseModality.TEXT)
+            val imgBuilder = ImageConfig.builder().setImageSize(resolution.sdkSize)
             if (sdkAspect != null) {
-                imageConfig = ImageConfig.builder()
-                    .setAspectRatio(sdkAspect)
-                    .setImageSize(ImageSize.SIZE_1K)
-                    .build()
+                imgBuilder.setAspectRatio(sdkAspect)
             }
+            imageConfig = imgBuilder.build()
         }
 
         val imageModel = Firebase.ai.generativeModel(
-            modelName = StudioModelOption.IMAGE_MODEL_ID,
+            modelName = imageModelOption.modelId,
             generationConfig = config
         )
 
@@ -384,17 +571,65 @@ class GeminiStudioRepository {
         val imagePart = parts.filterIsInstance<ImagePart>().firstOrNull()
             ?: throw IllegalStateException("Модель не вернула изображение. Попробуйте уточнить запрос.")
         val caption = parts.filterIsInstance<TextPart>()
+            .filter { !it.isThought }
             .joinToString("\n") { it.text }
             .trim()
-            .ifEmpty { "Сгенерировано моделью Nano Banana 2.1 (${aspectRatio.label})" }
+            .ifEmpty { "${imageModelOption.displayName} (${aspectRatio.label}, ${resolution.label})" }
+
+        val usage = response.usageMetadata?.let { u ->
+            TokenUsageSummary(
+                promptTokens = u.promptTokenCount,
+                candidatesTokens = u.candidatesTokenCount ?: 0,
+                thoughtsTokens = u.thoughtsTokenCount,
+                totalTokens = u.totalTokenCount
+            )
+        }
 
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
         return GeneratedImageResult(
             bitmap = imagePart.image,
             caption = caption,
-            modelUsed = StudioModelOption.IMAGE_MODEL_ID,
-            durationMs = elapsed
+            modelUsed = imageModelOption.modelId,
+            durationMs = elapsed,
+            tokenUsage = usage
         )
+    }
+
+    suspend fun countPromptTokens(
+        historyMessages: List<ChatMessage>,
+        promptText: String,
+        attachments: List<PendingAttachment>,
+        params: StudioInferenceParams
+    ): Result<Int> {
+        return try {
+            val model = buildChatModel(params)
+            val allContents = mapHistoryToSdk(historyMessages) + buildMultimodalUserContent(promptText, attachments)
+            val resp = withTimeout(10_000L) {
+                model.countTokens(allContents)
+            }
+            Result.success(resp.totalTokens)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun formatReadableAiError(e: Throwable): String {
+        val raw = e.localizedMessage ?: e.message.orEmpty()
+        return when {
+            e is ContentBlockedException ->
+                "Ответ заблокирован настройками безопасности. Попробуйте смягчить формулировку или изменить Safety Settings."
+            e is ResponseStoppedException ->
+                "Генерация остановлена (достигнут лимит Max Output Tokens или стоп-последовательность). Увеличьте Max Tokens в настройках."
+            e is QuotaExceededException || raw.contains("429") ->
+                "Превышен лимит запросов (429). Подождите несколько секунд или переключитесь на Gemini 3.5 Flash-Lite."
+            raw.contains("403") || raw.contains("app check", ignoreCase = true) ->
+                "Ошибка доступа / App Check (403). Проверьте подключение к Firebase и актуальность конфигурации."
+            e is TimeoutCancellationException || e is RequestTimeoutException ->
+                "Превышено время ожидания ответа от Gemini. Попробуйте еще раз или уменьшите глубину мышления."
+            else -> raw.ifBlank { "Ошибка генерации ответа Gemini." }
+        }
     }
 
     private fun mapHistoryToSdk(historyMessages: List<ChatMessage>): List<Content> {
@@ -473,6 +708,8 @@ class GeminiStudioRepository {
             lowerName.endsWith(".csv") ||
             lowerName.endsWith(".json") ||
             lowerName.endsWith(".kt") ||
-            lowerName.endsWith(".py")
+            lowerName.endsWith(".py") ||
+            lowerName.endsWith(".js") ||
+            lowerName.endsWith(".ts")
     }
 }

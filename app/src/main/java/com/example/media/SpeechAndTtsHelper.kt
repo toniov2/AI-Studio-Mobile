@@ -30,56 +30,62 @@ class SpeechDictationController(private val context: Context) {
         }
 
         stopAndDestroy()
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
-        speechRecognizer = recognizer
+        return try {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+            speechRecognizer = recognizer
 
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
 
-            override fun onError(error: Int) {
-                val msg = when (error) {
-                    SpeechRecognizer.ERROR_AUDIO -> "Ошибка записи аудио"
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону"
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                        "Нет сети для распознавания речи"
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> null
-                    else -> "Не удалось распознать речь"
+                override fun onError(error: Int) {
+                    val msg = when (error) {
+                        SpeechRecognizer.ERROR_AUDIO -> "Ошибка записи аудио"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                            "Нет сети для распознавания речи"
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> null
+                        else -> "Не удалось распознать речь"
+                    }
+                    if (msg != null) onError(msg)
+                    onEnded()
                 }
-                if (msg != null) onError(msg)
-                onEnded()
-            }
 
-            override fun onResults(results: Bundle?) {
-                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = matches?.firstOrNull().orEmpty().trim()
-                if (text.isNotEmpty()) {
-                    onFinalResult(text)
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull().orEmpty().trim()
+                    if (text.isNotEmpty()) {
+                        onFinalResult(text)
+                    }
+                    onEnded()
                 }
-                onEnded()
-            }
 
-            override fun onPartialResults(partialResults: Bundle?) {
-                val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = matches?.firstOrNull().orEmpty().trim()
-                if (text.isNotEmpty()) {
-                    onPartialResult(text)
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = matches?.firstOrNull().orEmpty().trim()
+                    if (text.isNotEmpty()) {
+                        onPartialResult(text)
+                    }
                 }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
             }
-
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        })
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            recognizer.startListening(intent)
+            true
+        } catch (t: Throwable) {
+            stopAndDestroy()
+            onError("Не удалось запустить диктовку: ${t.localizedMessage ?: "ошибка сервиса"}")
+            false
         }
-        recognizer.startListening(intent)
-        return true
     }
 
     fun stopListening() {

@@ -69,12 +69,13 @@ fun StudioSidebar(
     onRenameSession: (ChatSession) -> Unit,
     onDeleteSession: (ChatSession) -> Unit,
     onSelectPreset: (PromptPreset) -> Unit,
-    onDeletePreset: (PromptPreset) -> Unit
+    onDeletePreset: (PromptPreset) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .navigationBarsPadding()
     ) {

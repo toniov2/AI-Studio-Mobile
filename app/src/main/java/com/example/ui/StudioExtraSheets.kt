@@ -96,13 +96,7 @@ fun CodeExportSheet(
     val snippet = remember(config, samplePrompt, currentLanguage) {
         CodeSnippetGenerator.generate(
             language = currentLanguage,
-            model = config.model,
-            thinkingLevel = config.thinkingLevel,
-            temperature = config.temperature,
-            systemInstruction = config.systemInstruction,
-            runMode = config.runMode,
-            schemaFields = config.schemaFields,
-            aspectRatio = config.aspectRatio,
+            config = config.toCodeExportConfig(),
             samplePrompt = samplePrompt
         )
     }
@@ -484,8 +478,12 @@ fun FullscreenImageDialog(
 
                     OutlinedButton(
                         onClick = {
-                            val intent = LocalMediaCache.createShareIntent(context, sourceFile)
-                            context.startActivity(Intent.createChooser(intent, "Поделиться изображением"))
+                            try {
+                                val intent = LocalMediaCache.createShareIntent(context, sourceFile)
+                                context.startActivity(Intent.createChooser(intent, "Поделиться изображением"))
+                            } catch (e: Exception) {
+                                onNotify(e.localizedMessage ?: "Нет приложения для отправки изображения")
+                            }
                         }
                     ) {
                         Icon(

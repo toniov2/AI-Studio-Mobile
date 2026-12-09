@@ -4,11 +4,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.CodeExportConfig
 import com.example.data.GeminiStudioRepository
 import com.example.data.StreamEvent
 import com.example.data.StudioCloudRepository
+import com.example.data.StudioInferenceParams
 import com.example.media.AttachmentLoader
 import com.example.media.AudioRecorderController
 import com.example.media.LocalMediaCache
@@ -20,12 +23,16 @@ import com.example.model.ChatSession
 import com.example.model.DEFAULT_JSON_SCHEMA_TEMPLATES
 import com.example.model.JsonSchemaField
 import com.example.model.JsonSchemaTemplate
+import com.example.model.MessageTelemetry
 import com.example.model.PendingAttachment
 import com.example.model.PromptPreset
 import com.example.model.StarterPromptCard
 import com.example.model.StudioAspectRatio
+import com.example.model.StudioImageModelOption
+import com.example.model.StudioImageResolution
 import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
+import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -33,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +55,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 
 private const val TAG = "StudioViewModel"
@@ -59,19 +69,90 @@ sealed interface CloudUiState<out T> {
 sealed interface GenerationUiState {
     data object Idle : GenerationUiState
     data class Thinking(val modelId: String) : GenerationUiState
-    data class Streaming(val text: String, val modelId: String) : GenerationUiState
+    data class Streaming(
+        val text: String,
+        val thoughtsText: String,
+        val modelId: String
+    ) : GenerationUiState
     data class Error(val message: String) : GenerationUiState
 }
 
+data class CompareCandidateState(
+    val slotLabel: String,
+    val model: StudioModelOption,
+    val text: String = "",
+    val thoughtsText: String = "",
+    val isLoading: Boolean = true,
+    val error: String? = null,
+    val telemetry: MessageTelemetry? = null
+)
+
+data class CompareSessionState(
+    val sessionId: String,
+    val promptText: String,
+    val left: CompareCandidateState,
+    val right: CompareCandidateState,
+    val winnerChosen: Boolean = false
+)
+
 data class StudioWorkspaceConfig(
     val model: StudioModelOption = StudioModelOption.GEMINI_4_HYDROGEN,
+    val compareModel: StudioModelOption = StudioModelOption.GEMINI_3_5_FLASH_LITE,
     val thinkingLevel: StudioThinkingLevel = StudioThinkingLevel.LOW,
+    val includeThoughts: Boolean = false,
     val temperature: Double = 1.0,
+    val topP: Double = 0.95,
+    val maxOutputTokens: Int = 4096,
+    val stopSequencesInput: String = "",
     val systemInstruction: String = "",
     val runMode: StudioRunMode = StudioRunMode.CHAT,
+    val imageModel: StudioImageModelOption = StudioImageModelOption.NANO_BANANA_2_1,
     val aspectRatio: StudioAspectRatio = StudioAspectRatio.SQUARE_1_1,
-    val schemaFields: List<JsonSchemaField> = DEFAULT_JSON_SCHEMA_TEMPLATES.first().fields
-)
+    val imageResolution: StudioImageResolution = StudioImageResolution.RES_1K,
+    val schemaFields: List<JsonSchemaField> = DEFAULT_JSON_SCHEMA_TEMPLATES.first().fields,
+    val enableGoogleSearch: Boolean = false,
+    val enableUrlContext: Boolean = false,
+    val enableCodeExecution: Boolean = false,
+    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD
+) {
+    fun parsedStopSequences(): List<String> =
+        stopSequencesInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+
+    fun toInferenceParams(overrideModel: StudioModelOption = model): StudioInferenceParams =
+        StudioInferenceParams(
+            model = overrideModel,
+            thinkingLevel = overrideModel.coerceThinkingLevel(thinkingLevel),
+            includeThoughts = includeThoughts,
+            temperature = temperature,
+            topP = topP,
+            maxOutputTokens = maxOutputTokens,
+            stopSequences = parsedStopSequences(),
+            systemInstruction = systemInstruction,
+            enableGoogleSearch = enableGoogleSearch,
+            enableUrlContext = enableUrlContext,
+            enableCodeExecution = enableCodeExecution,
+            safetyPreset = safetyPreset
+        )
+
+    fun toCodeExportConfig(): CodeExportConfig = CodeExportConfig(
+        model = model,
+        thinkingLevel = thinkingLevel,
+        includeThoughts = includeThoughts,
+        temperature = temperature,
+        topP = topP,
+        maxOutputTokens = maxOutputTokens,
+        stopSequences = parsedStopSequences(),
+        systemInstruction = systemInstruction,
+        runMode = runMode,
+        schemaFields = schemaFields,
+        imageModel = imageModel,
+        aspectRatio = aspectRatio,
+        imageResolution = imageResolution,
+        enableGoogleSearch = enableGoogleSearch,
+        enableUrlContext = enableUrlContext,
+        enableCodeExecution = enableCodeExecution
+    )
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StudioViewModel(
@@ -99,6 +180,9 @@ class StudioViewModel(
     private val _generationState = MutableStateFlow<GenerationUiState>(GenerationUiState.Idle)
     val generationState: StateFlow<GenerationUiState> = _generationState.asStateFlow()
 
+    private val _compareState = MutableStateFlow<CompareSessionState?>(null)
+    val compareState: StateFlow<CompareSessionState?> = _compareState.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -116,12 +200,21 @@ class StudioViewModel(
 
     val speakingMessageId: StateFlow<String?> = ttsController.speakingMessageId
 
-    private val _messageDurationsMs = MutableStateFlow<Map<String, Long>>(emptyMap())
-    val messageDurationsMs: StateFlow<Map<String, Long>> = _messageDurationsMs.asStateFlow()
+    private val _messageTelemetry = MutableStateFlow<Map<String, MessageTelemetry>>(emptyMap())
+    val messageTelemetry: StateFlow<Map<String, MessageTelemetry>> = _messageTelemetry.asStateFlow()
+
+    private val _promptTokenCount = MutableStateFlow<Int?>(null)
+    val promptTokenCount: StateFlow<Int?> = _promptTokenCount.asStateFlow()
+
+    private val _isCountingTokens = MutableStateFlow(false)
+    val isCountingTokens: StateFlow<Boolean> = _isCountingTokens.asStateFlow()
 
     private var activeGenerationJob: Job? = null
+    private var persistSettingsJob: Job? = null
     private var recordingTimerJob: Job? = null
     private var audioRecorderController: AudioRecorderController? = null
+    private var pendingCameraUri: Uri? = null
+    private var pendingCameraFile: File? = null
 
     val sessionsState: StateFlow<CloudUiState<List<ChatSession>>> =
         cloudRepository.observeSessions(currentUserId)
@@ -184,6 +277,7 @@ class StudioViewModel(
 
     fun updatePromptInput(text: String) {
         _promptInput.value = text
+        _promptTokenCount.value = null
     }
 
     fun updateSearchQuery(query: String) {
@@ -212,6 +306,8 @@ class StudioViewModel(
         _promptInput.value = ""
         _pendingAttachments.value = emptyList()
         _generationState.value = GenerationUiState.Idle
+        _compareState.value = null
+        _promptTokenCount.value = null
         _workspaceConfig.value = StudioWorkspaceConfig()
     }
 
@@ -221,6 +317,8 @@ class StudioViewModel(
         stopVoiceDictation()
         ttsController.stop()
         _activeSessionId.value = session.id
+        _compareState.value = null
+        _promptTokenCount.value = null
         val model = StudioModelOption.fromModelId(session.modelName)
         val thinking = model.coerceThinkingLevel(StudioThinkingLevel.fromName(session.thinkingLevel))
         _workspaceConfig.value = _workspaceConfig.value.copy(
@@ -234,10 +332,57 @@ class StudioViewModel(
 
     fun updateRunMode(mode: StudioRunMode) {
         _workspaceConfig.value = _workspaceConfig.value.copy(runMode = mode)
+        if (mode != StudioRunMode.COMPARE) {
+            _compareState.value = null
+        }
+    }
+
+    fun updateCompareModel(model: StudioModelOption) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(compareModel = model)
+    }
+
+    fun updateImageModel(model: StudioImageModelOption) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(imageModel = model)
     }
 
     fun updateAspectRatio(ratio: StudioAspectRatio) {
         _workspaceConfig.value = _workspaceConfig.value.copy(aspectRatio = ratio)
+    }
+
+    fun updateImageResolution(res: StudioImageResolution) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(imageResolution = res)
+    }
+
+    fun updateIncludeThoughts(include: Boolean) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(includeThoughts = include)
+    }
+
+    fun updateTopP(topP: Double) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(topP = topP.coerceIn(0.05, 1.0))
+    }
+
+    fun updateMaxOutputTokens(tokens: Int) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(maxOutputTokens = tokens.coerceIn(256, 16384))
+    }
+
+    fun updateStopSequencesInput(raw: String) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(stopSequencesInput = raw.take(160))
+    }
+
+    fun toggleGoogleSearch(enabled: Boolean) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(enableGoogleSearch = enabled)
+    }
+
+    fun toggleUrlContext(enabled: Boolean) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(enableUrlContext = enabled)
+    }
+
+    fun toggleCodeExecution(enabled: Boolean) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(enableCodeExecution = enabled)
+    }
+
+    fun updateSafetyPreset(preset: StudioSafetyPreset) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(safetyPreset = preset)
     }
 
     fun applySchemaTemplate(template: JsonSchemaTemplate) {
@@ -273,7 +418,7 @@ class StudioViewModel(
             thinkingLevel = model.coerceThinkingLevel(current.thinkingLevel)
         )
         _workspaceConfig.value = updated
-        persistActiveSessionSettings(updated)
+        persistActiveSessionSettingsDebounced(updated)
     }
 
     fun updateThinkingLevel(level: StudioThinkingLevel) {
@@ -281,24 +426,26 @@ class StudioViewModel(
         val coerced = current.model.coerceThinkingLevel(level)
         val updated = current.copy(thinkingLevel = coerced)
         _workspaceConfig.value = updated
-        persistActiveSessionSettings(updated)
+        persistActiveSessionSettingsDebounced(updated)
     }
 
     fun updateTemperature(temperature: Double) {
         val updated = _workspaceConfig.value.copy(temperature = temperature.coerceIn(0.0, 2.0))
         _workspaceConfig.value = updated
-        persistActiveSessionSettings(updated)
+        persistActiveSessionSettingsDebounced(updated)
     }
 
     fun updateSystemInstruction(instruction: String) {
         val updated = _workspaceConfig.value.copy(systemInstruction = instruction.take(8000))
         _workspaceConfig.value = updated
-        persistActiveSessionSettings(updated)
+        persistActiveSessionSettingsDebounced(updated)
     }
 
-    private fun persistActiveSessionSettings(config: StudioWorkspaceConfig) {
+    private fun persistActiveSessionSettingsDebounced(config: StudioWorkspaceConfig) {
         val sessionId = _activeSessionId.value ?: return
-        viewModelScope.launch {
+        persistSettingsJob?.cancel()
+        persistSettingsJob = viewModelScope.launch {
+            delay(450L)
             cloudRepository.updateSessionSettings(
                 userId = currentUserId,
                 sessionId = sessionId,
@@ -314,7 +461,9 @@ class StudioViewModel(
         startNewSession()
         _workspaceConfig.value = _workspaceConfig.value.copy(
             systemInstruction = card.systemInstruction,
-            runMode = card.recommendedMode
+            runMode = card.recommendedMode,
+            enableGoogleSearch = card.enableSearch,
+            enableCodeExecution = card.enableCodeExecution
         )
         _promptInput.value = card.prompt
     }
@@ -390,6 +539,35 @@ class StudioViewModel(
         }
     }
 
+    fun prepareCameraCaptureUri(context: Context): Uri? {
+        return try {
+            val file = File(context.cacheDir, "camera_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            pendingCameraFile = file
+            pendingCameraUri = uri
+            uri
+        } catch (e: Exception) {
+            _snackbarMessage.value = "Не удалось открыть камеру: ${e.localizedMessage}"
+            null
+        }
+    }
+
+    fun handleCameraResult(context: Context, success: Boolean) {
+        val uri = pendingCameraUri
+        val file = pendingCameraFile
+        pendingCameraUri = null
+        pendingCameraFile = null
+        if (success && uri != null) {
+            attachFromUri(context, uri, AttachmentKind.IMAGE)
+        } else {
+            file?.delete()
+        }
+    }
+
     fun attachFromUri(context: Context, uri: Uri, forcedKind: AttachmentKind? = null) {
         if (_pendingAttachments.value.size >= 10) {
             _snackbarMessage.value = "Максимум 10 вложений на одно сообщение"
@@ -402,6 +580,7 @@ class StudioViewModel(
                         LocalMediaCache.saveImageBytes(appContext, attachment.name, attachment.bytes)
                     }
                     _pendingAttachments.value = _pendingAttachments.value + attachment
+                    _promptTokenCount.value = null
                 }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage ?: "Не удалось прикрепить файл"
@@ -438,12 +617,36 @@ class StudioViewModel(
             )
             _pendingAttachments.value = _pendingAttachments.value + attachment
             _workspaceConfig.value = _workspaceConfig.value.copy(runMode = StudioRunMode.IMAGE_GEN)
-            _snackbarMessage.value = "Фото добавлено для правки в Nano Banana 2.1"
+            _snackbarMessage.value = "Фото добавлено для правки"
         }
     }
 
     fun removeAttachment(attachmentId: String) {
         _pendingAttachments.value = _pendingAttachments.value.filterNot { it.id == attachmentId }
+        _promptTokenCount.value = null
+    }
+
+    fun countCurrentPromptTokens() {
+        val prompt = _promptInput.value.trim()
+        val attachments = _pendingAttachments.value
+        val history = (activeMessagesState.value as? CloudUiState.Success)?.data ?: emptyList()
+        if (prompt.isEmpty() && attachments.isEmpty() && history.isEmpty()) {
+            _promptTokenCount.value = 0
+            return
+        }
+        if (_isCountingTokens.value) return
+        _isCountingTokens.value = true
+        viewModelScope.launch {
+            val params = _workspaceConfig.value.toInferenceParams()
+            geminiRepository.countPromptTokens(history, prompt, attachments, params)
+                .onSuccess { total ->
+                    _promptTokenCount.value = total
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = "Подсчет токенов: ${geminiRepository.formatReadableAiError(err)}"
+                }
+            _isCountingTokens.value = false
+        }
     }
 
     fun startVoiceRecording(context: Context) {
@@ -540,9 +743,21 @@ class StudioViewModel(
         ) {
             _generationState.value = GenerationUiState.Idle
         }
+        _compareState.value?.let { cmp ->
+            if (cmp.left.isLoading || cmp.right.isLoading) {
+                _compareState.value = cmp.copy(
+                    left = cmp.left.copy(isLoading = false),
+                    right = cmp.right.copy(isLoading = false)
+                )
+            }
+        }
     }
 
     fun sendPrompt() {
+        sendPromptInternal(historyOverride = null)
+    }
+
+    private fun sendPromptInternal(historyOverride: List<ChatMessage>?) {
         if (_generationState.value is GenerationUiState.Thinking ||
             _generationState.value is GenerationUiState.Streaming
         ) {
@@ -556,15 +771,18 @@ class StudioViewModel(
         if (prompt.isEmpty() && attachments.isEmpty()) return
 
         val config = _workspaceConfig.value
-        val currentHistory = (activeMessagesState.value as? CloudUiState.Success)?.data ?: emptyList()
+        val currentHistory = historyOverride
+            ?: (activeMessagesState.value as? CloudUiState.Success)?.data
+            ?: emptyList()
 
-        // Clear composer immediately for responsive studio feel
         _promptInput.value = ""
         _pendingAttachments.value = emptyList()
+        _promptTokenCount.value = null
+        _compareState.value = null
 
         activeGenerationJob = viewModelScope.launch {
             val initialModelId = if (config.runMode == StudioRunMode.IMAGE_GEN) {
-                StudioModelOption.IMAGE_MODEL_ID
+                config.imageModel.modelId
             } else {
                 config.model.modelId
             }
@@ -581,9 +799,7 @@ class StudioViewModel(
                         temperature = config.temperature,
                         thinkingLevel = config.thinkingLevel
                     )
-                    val newId = createdResult.getOrElse { err ->
-                        throw err
-                    }
+                    val newId = createdResult.getOrElse { err -> throw err }
                     _activeSessionId.value = newId
                     newId
                 }
@@ -602,11 +818,23 @@ class StudioViewModel(
                 ).getOrElse { err -> throw err }
 
                 when (config.runMode) {
+                    StudioRunMode.COMPARE -> {
+                        runCompareTurn(
+                            sessionId = sessionId,
+                            history = currentHistory,
+                            prompt = prompt,
+                            attachments = attachments,
+                            config = config
+                        )
+                    }
+
                     StudioRunMode.IMAGE_GEN -> {
                         val generated = geminiRepository.generateOrEditImage(
                             promptText = prompt,
                             attachments = attachments,
-                            aspectRatio = config.aspectRatio
+                            imageModelOption = config.imageModel,
+                            aspectRatio = config.aspectRatio,
+                            resolution = config.imageResolution
                         )
                         val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                         val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
@@ -623,7 +851,12 @@ class StudioViewModel(
                             attachments = listOf(imageMeta)
                         )
                         savedResult.onSuccess { msgId ->
-                            _messageDurationsMs.value = _messageDurationsMs.value + (msgId to generated.durationMs)
+                            _messageTelemetry.value = _messageTelemetry.value + (
+                                msgId to MessageTelemetry(
+                                    durationMs = generated.durationMs,
+                                    tokenUsage = generated.tokenUsage
+                                )
+                            )
                         }.onFailure { err ->
                             _snackbarMessage.value = "Изображение создано, но не сохранено в облако: ${err.localizedMessage}"
                         }
@@ -632,27 +865,22 @@ class StudioViewModel(
                     StudioRunMode.STRUCTURED_JSON, StudioRunMode.CHAT -> {
                         var finalReply = ""
                         var usedModel = config.model.modelId
-                        var durationMs = 0L
+                        var finalTelemetry = MessageTelemetry()
+                        val params = config.toInferenceParams()
 
                         val flow = if (config.runMode == StudioRunMode.STRUCTURED_JSON) {
                             geminiRepository.streamStructuredJsonTurn(
                                 promptText = prompt,
                                 attachments = attachments,
                                 schemaFields = config.schemaFields,
-                                selectedModel = config.model,
-                                thinkingLevel = config.thinkingLevel,
-                                temperature = config.temperature,
-                                systemInstruction = config.systemInstruction
+                                params = params
                             )
                         } else {
                             geminiRepository.streamChatTurn(
                                 historyMessages = currentHistory,
                                 promptText = prompt,
                                 attachments = attachments,
-                                selectedModel = config.model,
-                                thinkingLevel = config.thinkingLevel,
-                                temperature = config.temperature,
-                                systemInstruction = config.systemInstruction
+                                params = params
                             )
                         }
 
@@ -661,13 +889,14 @@ class StudioViewModel(
                                 is StreamEvent.Chunk -> {
                                     _generationState.value = GenerationUiState.Streaming(
                                         text = event.accumulatedText,
+                                        thoughtsText = event.accumulatedThoughts,
                                         modelId = event.activeModelId
                                     )
                                 }
                                 is StreamEvent.Completed -> {
                                     finalReply = event.fullText
                                     usedModel = event.modelUsed
-                                    durationMs = event.durationMs
+                                    finalTelemetry = event.telemetry
                                 }
                             }
                         }
@@ -688,9 +917,7 @@ class StudioViewModel(
                             attachments = emptyList()
                         )
                         savedResult.onSuccess { msgId ->
-                            if (durationMs > 0L) {
-                                _messageDurationsMs.value = _messageDurationsMs.value + (msgId to durationMs)
-                            }
+                            _messageTelemetry.value = _messageTelemetry.value + (msgId to finalTelemetry)
                         }.onFailure { err ->
                             _snackbarMessage.value = "Ответ получен, но не сохранен в облако: ${err.localizedMessage}"
                         }
@@ -700,17 +927,154 @@ class StudioViewModel(
                 _generationState.value = GenerationUiState.Idle
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini request timed out", e)
-                _generationState.value = GenerationUiState.Error(
-                    "Превышено время ожидания ответа Gemini. Попробуйте еще раз."
-                )
+                _generationState.value = GenerationUiState.Error(geminiRepository.formatReadableAiError(e))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini request failed", e)
-                _generationState.value = GenerationUiState.Error(
-                    e.localizedMessage ?: "Ошибка генерации ответа Gemini."
-                )
+                _generationState.value = GenerationUiState.Error(geminiRepository.formatReadableAiError(e))
             }
+        }
+    }
+
+    private suspend fun runCompareTurn(
+        sessionId: String,
+        history: List<ChatMessage>,
+        prompt: String,
+        attachments: List<PendingAttachment>,
+        config: StudioWorkspaceConfig
+    ) {
+        val leftModel = config.model
+        val rightModel = if (config.compareModel != config.model) {
+            config.compareModel
+        } else {
+            StudioModelOption.entries.first { it != config.model }
+        }
+
+        _compareState.value = CompareSessionState(
+            sessionId = sessionId,
+            promptText = prompt,
+            left = CompareCandidateState(slotLabel = "Модель A", model = leftModel),
+            right = CompareCandidateState(slotLabel = "Модель B", model = rightModel)
+        )
+        _generationState.value = GenerationUiState.Streaming(
+            text = "",
+            thoughtsText = "",
+            modelId = leftModel.modelId
+        )
+
+        suspend fun runSlot(isLeft: Boolean, targetModel: StudioModelOption) {
+            try {
+                val params = config.toInferenceParams(overrideModel = targetModel)
+                geminiRepository.streamChatTurn(
+                    historyMessages = history,
+                    promptText = prompt,
+                    attachments = attachments,
+                    params = params,
+                    allowFallback = false
+                ).collect { event ->
+                    val current = _compareState.value ?: return@collect
+                    when (event) {
+                        is StreamEvent.Chunk -> {
+                            val updatedSlot = (if (isLeft) current.left else current.right).copy(
+                                text = event.accumulatedText,
+                                thoughtsText = event.accumulatedThoughts,
+                                isLoading = true
+                            )
+                            _compareState.value = if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                        }
+                        is StreamEvent.Completed -> {
+                            val updatedSlot = (if (isLeft) current.left else current.right).copy(
+                                text = event.fullText,
+                                thoughtsText = event.telemetry.thoughtsText,
+                                isLoading = false,
+                                telemetry = event.telemetry
+                            )
+                            _compareState.value = if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val current = _compareState.value ?: return
+                val errText = geminiRepository.formatReadableAiError(e)
+                val updatedSlot = (if (isLeft) current.left else current.right).copy(
+                    isLoading = false,
+                    error = errText
+                )
+                _compareState.value = if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+            }
+        }
+
+        withContext(viewModelScope.coroutineContext) {
+            awaitAll(
+                async { runSlot(isLeft = true, targetModel = leftModel) },
+                async { runSlot(isLeft = false, targetModel = rightModel) }
+            )
+        }
+    }
+
+    fun chooseCompareCandidate(candidate: CompareCandidateState) {
+        val cmp = _compareState.value ?: return
+        if (candidate.text.isBlank()) return
+        viewModelScope.launch {
+            val savedResult = cloudRepository.appendMessage(
+                userId = currentUserId,
+                sessionId = cmp.sessionId,
+                role = "model",
+                text = candidate.text,
+                modelUsed = candidate.model.modelId,
+                attachments = emptyList()
+            )
+            savedResult.onSuccess { msgId ->
+                candidate.telemetry?.let { tel ->
+                    _messageTelemetry.value = _messageTelemetry.value + (msgId to tel)
+                }
+                _compareState.value = null
+                _snackbarMessage.value = "Ответ ${candidate.model.shortBadge} сохранен в историю"
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Не удалось сохранить выбранный ответ"
+            }
+        }
+    }
+
+    fun dismissComparePanel() {
+        _compareState.value = null
+    }
+
+    fun editAndResendMessage(targetMessage: ChatMessage, newText: String) {
+        val sessionId = _activeSessionId.value ?: return
+        val clean = newText.trim()
+        if (clean.isBlank()) return
+        val messages = (activeMessagesState.value as? CloudUiState.Success)?.data ?: return
+        val idx = messages.indexOfFirst { it.id == targetMessage.id }
+        if (idx < 0) return
+
+        stopGeneration()
+        viewModelScope.launch {
+            val cachedAttachments = loadCachedAttachmentsForMessage(targetMessage)
+            val preservedHistory = messages.subList(0, idx)
+            val toDelete = messages.subList(idx, messages.size)
+            for (msg in toDelete) {
+                if (msg.id.isNotBlank()) {
+                    cloudRepository.deleteMessage(currentUserId, sessionId, msg.id)
+                }
+            }
+            _pendingAttachments.value = cachedAttachments
+            _promptInput.value = clean
+            sendPromptInternal(historyOverride = preservedHistory)
+        }
+    }
+
+    fun deleteSingleMessage(message: ChatMessage) {
+        val sessionId = _activeSessionId.value ?: return
+        if (message.id.isBlank()) return
+        viewModelScope.launch {
+            cloudRepository.deleteMessage(currentUserId, sessionId, message.id)
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось удалить сообщение"
+                }
         }
     }
 
@@ -732,7 +1096,7 @@ class StudioViewModel(
 
         activeGenerationJob = viewModelScope.launch {
             val initialModelId = if (config.runMode == StudioRunMode.IMAGE_GEN) {
-                StudioModelOption.IMAGE_MODEL_ID
+                config.imageModel.modelId
             } else {
                 config.model.modelId
             }
@@ -743,11 +1107,27 @@ class StudioViewModel(
                     cloudRepository.deleteMessage(currentUserId, sessionId, lastModelMsg.id)
                 }
 
+                val cachedAttachments = loadCachedAttachmentsForMessage(lastUserMsg)
+
+                if (config.runMode == StudioRunMode.COMPARE) {
+                    runCompareTurn(
+                        sessionId = sessionId,
+                        history = historyBeforeTurn,
+                        prompt = lastUserMsg.text,
+                        attachments = cachedAttachments,
+                        config = config
+                    )
+                    _generationState.value = GenerationUiState.Idle
+                    return@launch
+                }
+
                 if (config.runMode == StudioRunMode.IMAGE_GEN) {
                     val generated = geminiRepository.generateOrEditImage(
                         promptText = lastUserMsg.text,
-                        attachments = emptyList(),
-                        aspectRatio = config.aspectRatio
+                        attachments = cachedAttachments,
+                        imageModelOption = config.imageModel,
+                        aspectRatio = config.aspectRatio,
+                        resolution = config.imageResolution
                     )
                     val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                     val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
@@ -763,7 +1143,12 @@ class StudioViewModel(
                         modelUsed = generated.modelUsed,
                         attachments = listOf(imageMeta)
                     ).onSuccess { msgId ->
-                        _messageDurationsMs.value = _messageDurationsMs.value + (msgId to generated.durationMs)
+                        _messageTelemetry.value = _messageTelemetry.value + (
+                            msgId to MessageTelemetry(
+                                durationMs = generated.durationMs,
+                                tokenUsage = generated.tokenUsage
+                            )
+                        )
                     }
                     _generationState.value = GenerationUiState.Idle
                     return@launch
@@ -771,27 +1156,22 @@ class StudioViewModel(
 
                 var finalReply = ""
                 var usedModel = config.model.modelId
-                var durationMs = 0L
+                var finalTelemetry = MessageTelemetry()
+                val params = config.toInferenceParams()
 
                 val flow = if (config.runMode == StudioRunMode.STRUCTURED_JSON) {
                     geminiRepository.streamStructuredJsonTurn(
                         promptText = lastUserMsg.text,
-                        attachments = emptyList(),
+                        attachments = cachedAttachments,
                         schemaFields = config.schemaFields,
-                        selectedModel = config.model,
-                        thinkingLevel = config.thinkingLevel,
-                        temperature = config.temperature,
-                        systemInstruction = config.systemInstruction
+                        params = params
                     )
                 } else {
                     geminiRepository.streamChatTurn(
                         historyMessages = historyBeforeTurn,
                         promptText = lastUserMsg.text,
-                        attachments = emptyList(),
-                        selectedModel = config.model,
-                        thinkingLevel = config.thinkingLevel,
-                        temperature = config.temperature,
-                        systemInstruction = config.systemInstruction
+                        attachments = cachedAttachments,
+                        params = params
                     )
                 }
 
@@ -800,13 +1180,14 @@ class StudioViewModel(
                         is StreamEvent.Chunk -> {
                             _generationState.value = GenerationUiState.Streaming(
                                 text = event.accumulatedText,
+                                thoughtsText = event.accumulatedThoughts,
                                 modelId = event.activeModelId
                             )
                         }
                         is StreamEvent.Completed -> {
                             finalReply = event.fullText
                             usedModel = event.modelUsed
-                            durationMs = event.durationMs
+                            finalTelemetry = event.telemetry
                         }
                     }
                 }
@@ -824,24 +1205,69 @@ class StudioViewModel(
                     modelUsed = usedModel,
                     attachments = emptyList()
                 ).onSuccess { msgId ->
-                    if (durationMs > 0L) {
-                        _messageDurationsMs.value = _messageDurationsMs.value + (msgId to durationMs)
-                    }
+                    _messageTelemetry.value = _messageTelemetry.value + (msgId to finalTelemetry)
                 }
                 _generationState.value = GenerationUiState.Idle
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Regenerate timed out", e)
-                _generationState.value = GenerationUiState.Error("Превышено время ожидания ответа.")
+                _generationState.value = GenerationUiState.Error(geminiRepository.formatReadableAiError(e))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Regenerate failed", e)
-                _generationState.value = GenerationUiState.Error(
-                    e.localizedMessage ?: "Не удалось повторить генерацию."
-                )
+                _generationState.value = GenerationUiState.Error(geminiRepository.formatReadableAiError(e))
             }
         }
     }
+
+    fun buildSessionMarkdownExport(): String {
+        val config = _workspaceConfig.value
+        val messages = (activeMessagesState.value as? CloudUiState.Success)?.data.orEmpty()
+        return buildString {
+            appendLine("# AI Studio Session Export")
+            appendLine("- **Model:** ${config.model.displayName} (`${config.model.modelId}`)")
+            appendLine("- **Temperature:** ${config.temperature} | **Top-P:** ${config.topP} | **Max Tokens:** ${config.maxOutputTokens}")
+            if (config.systemInstruction.isNotBlank()) {
+                appendLine()
+                appendLine("## System Instruction")
+                appendLine(config.systemInstruction.trim())
+            }
+            appendLine()
+            appendLine("## Conversation")
+            for (msg in messages) {
+                val speaker = if (msg.role == "model") "Gemini (${msg.modelUsed.ifBlank { config.model.modelId }})" else "User"
+                appendLine()
+                appendLine("### $speaker")
+                if (msg.attachments.isNotEmpty()) {
+                    appendLine("_Attachments: ${msg.attachments.joinToString(", ") { it.name }}_")
+                }
+                appendLine(msg.text)
+            }
+        }.trim()
+    }
+
+    private suspend fun loadCachedAttachmentsForMessage(message: ChatMessage): List<PendingAttachment> =
+        withContext(Dispatchers.IO) {
+            message.attachments.mapNotNull { meta ->
+                if (AttachmentKind.fromName(meta.kind) == AttachmentKind.IMAGE) {
+                    val file = LocalMediaCache.resolveCachedImageFile(appContext, meta)
+                    if (file != null) {
+                        val bytes = runCatching { file.readBytes() }.getOrNull()
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            return@mapNotNull PendingAttachment(
+                                id = UUID.randomUUID().toString(),
+                                kind = AttachmentKind.IMAGE,
+                                name = meta.name,
+                                mimeType = meta.mimeType,
+                                bytes = bytes,
+                                sizeBytes = bytes.size.toLong()
+                            )
+                        }
+                    }
+                }
+                null
+            }
+        }
 
     private fun buildAutoTitle(prompt: String, attachments: List<PendingAttachment>): String {
         val base = if (prompt.isNotBlank()) {
@@ -854,6 +1280,7 @@ class StudioViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        persistSettingsJob?.cancel()
         recordingTimerJob?.cancel()
         audioRecorderController?.stopAndCleanup()
         speechDictationController.stopAndDestroy()

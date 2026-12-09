@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,24 +27,37 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ZoomOutMap
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,15 +75,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -77,7 +94,9 @@ import com.example.model.AttachmentKind
 import com.example.model.AttachmentMeta
 import com.example.model.ChatMessage
 import com.example.model.DEFAULT_STARTER_CARDS
+import com.example.model.MessageTelemetry
 import com.example.model.StarterPromptCard
+import com.example.model.StudioImageModelOption
 import com.example.model.StudioModelOption
 import java.io.File
 import java.util.Locale
@@ -160,14 +179,16 @@ fun EmptyStudioWorkspace(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("System Prompt")
+                    Text("Настройки и Tools")
                 }
             }
         }
 
         items(DEFAULT_STARTER_CARDS) { card ->
             val icon = when (card.kindHint) {
+                "SEARCH" -> Icons.Outlined.Search
                 "CODE" -> Icons.Outlined.Code
+                "COMPARE" -> Icons.AutoMirrored.Outlined.CompareArrows
                 "IMAGE_GEN" -> Icons.Outlined.AutoFixHigh
                 "JSON" -> Icons.Outlined.DataObject
                 "DOC" -> Icons.Outlined.Description
@@ -221,20 +242,28 @@ fun EmptyStudioWorkspace(
 fun MessageFeed(
     messages: List<ChatMessage>,
     generationState: GenerationUiState,
+    compareState: CompareSessionState?,
+    isWideLayout: Boolean,
     speakingMessageId: String?,
-    messageDurationsMs: Map<String, Long>,
+    messageTelemetry: Map<String, MessageTelemetry>,
     onToggleSpeak: (messageId: String, text: String) -> Unit,
     onOpenImage: (FullscreenImagePayload) -> Unit,
     onRegenerate: () -> Unit,
+    onEditUserMessage: (ChatMessage) -> Unit,
+    onDeleteMessage: (ChatMessage) -> Unit,
+    onChooseCompareCandidate: (CompareCandidateState) -> Unit,
+    onDismissCompare: () -> Unit,
     onDismissError: () -> Unit
 ) {
     val listState = rememberLazyListState()
     val streamingText = (generationState as? GenerationUiState.Streaming)?.text
+    val isBusy = generationState is GenerationUiState.Thinking ||
+        generationState is GenerationUiState.Streaming
 
-    LaunchedEffect(messages.size, streamingText, generationState) {
-        val targetIndex = (messages.size - 1).coerceAtLeast(0)
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(targetIndex)
+    LaunchedEffect(messages.size, streamingText, generationState, compareState?.left?.text, compareState?.right?.text) {
+        val totalItems = messages.size + (if (compareState != null) 1 else 0)
+        if (totalItems > 0) {
+            listState.animateScrollToItem((totalItems - 1).coerceAtLeast(0))
         }
     }
 
@@ -242,7 +271,7 @@ fun MessageFeed(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 840.dp),
+            .widthIn(max = 920.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -255,18 +284,22 @@ fun MessageFeed(
             if (msg.role == "user") {
                 UserMessageBubble(
                     message = msg,
+                    showActions = !isBusy,
+                    onEdit = { onEditUserMessage(msg) },
+                    onDelete = { onDeleteMessage(msg) },
                     onOpenImage = onOpenImage
                 )
             } else {
                 ModelMessageCard(
                     messageId = msgKey,
                     text = msg.text,
+                    thoughtsText = messageTelemetry[msg.id]?.thoughtsText.orEmpty(),
                     modelId = msg.modelUsed,
                     attachments = msg.attachments,
-                    durationMs = messageDurationsMs[msg.id],
+                    telemetry = messageTelemetry[msg.id],
                     isStreaming = false,
                     isSpeaking = speakingMessageId == msgKey,
-                    showRegenerate = isLastModel && generationState is GenerationUiState.Idle,
+                    showRegenerate = isLastModel && !isBusy,
                     onToggleSpeak = { onToggleSpeak(msgKey, msg.text) },
                     onOpenImage = onOpenImage,
                     onRegenerate = onRegenerate
@@ -274,11 +307,24 @@ fun MessageFeed(
             }
         }
 
-        when (generationState) {
+        if (compareState != null) {
+            item(key = "compare_panel") {
+                CompareSessionCard(
+                    compareState = compareState,
+                    isWideLayout = isWideLayout,
+                    onChooseCandidate = onChooseCompareCandidate,
+                    onDismiss = onDismissCompare
+                )
+            }
+        }
+
+        if (compareState == null) {
+            when (generationState) {
             is GenerationUiState.Thinking -> {
                 item(key = "thinking_indicator") {
-                    if (generationState.modelId == StudioModelOption.IMAGE_MODEL_ID) {
-                        ImageGeneratingCard()
+                    val isImageModel = StudioImageModelOption.entries.any { it.modelId == generationState.modelId }
+                    if (isImageModel) {
+                        ImageGeneratingCard(modelName = StudioModelOption.shortLabelForAny(generationState.modelId))
                     } else {
                         Surface(
                             shape = MaterialTheme.shapes.large,
@@ -310,9 +356,10 @@ fun MessageFeed(
                     ModelMessageCard(
                         messageId = "streaming",
                         text = generationState.text,
+                        thoughtsText = generationState.thoughtsText,
                         modelId = generationState.modelId,
                         attachments = emptyList(),
-                        durationMs = null,
+                        telemetry = null,
                         isStreaming = true,
                         isSpeaking = false,
                         showRegenerate = false,
@@ -352,13 +399,179 @@ fun MessageFeed(
                     }
                 }
             }
-            GenerationUiState.Idle -> Unit
+                GenerationUiState.Idle -> Unit
+            }
         }
     }
 }
 
 @Composable
-private fun ImageGeneratingCard() {
+private fun CompareSessionCard(
+    compareState: CompareSessionState,
+    isWideLayout: Boolean,
+    onChooseCandidate: (CompareCandidateState) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.CompareArrows,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Сравнение A/B",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Закрыть сравнение"
+                    )
+                }
+            }
+
+            if (isWideLayout) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    CompareCandidatePane(
+                        candidate = compareState.left,
+                        onChoose = { onChooseCandidate(compareState.left) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompareCandidatePane(
+                        candidate = compareState.right,
+                        onChoose = { onChooseCandidate(compareState.right) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CompareCandidatePane(
+                        candidate = compareState.left,
+                        onChoose = { onChooseCandidate(compareState.left) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    CompareCandidatePane(
+                        candidate = compareState.right,
+                        onChoose = { onChooseCandidate(compareState.right) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompareCandidatePane(
+    candidate: CompareCandidateState,
+    onChoose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "${candidate.slotLabel} · ${candidate.model.displayName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    candidate.telemetry?.let { tel ->
+                        val sec = String.format(Locale.US, "%.1f с", tel.durationMs / 1000.0)
+                        val tokText = tel.tokenUsage?.let { " · ${it.totalTokens} ток." }.orEmpty()
+                        Text(
+                            text = "$sec$tokText",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (candidate.isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            if (candidate.thoughtsText.isNotBlank()) {
+                ThoughtsAccordion(
+                    thoughtsText = candidate.thoughtsText,
+                    initiallyExpanded = false
+                )
+            }
+
+            if (candidate.error != null) {
+                Text(
+                    text = candidate.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else if (candidate.text.isNotBlank()) {
+                StudioMarkdownContent(markdown = candidate.text)
+            } else if (candidate.isLoading) {
+                Text(
+                    text = "Генерация ответа…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (!candidate.isLoading && candidate.text.isNotBlank()) {
+                Button(
+                    onClick = onChoose,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Выбрать этот ответ")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageGeneratingCard(modelName: String) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -380,7 +593,7 @@ private fun ImageGeneratingCard() {
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Nano Banana 2.1 создает изображение…",
+                    text = "$modelName создает изображение…",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -402,12 +615,18 @@ private fun ImageGeneratingCard() {
 @Composable
 private fun UserMessageBubble(
     message: ChatMessage,
+    showActions: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onOpenImage: (FullscreenImagePayload) -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (message.attachments.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -427,7 +646,7 @@ private fun UserMessageBubble(
         Surface(
             shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.widthIn(max = 560.dp)
+            modifier = Modifier.widthIn(max = 580.dp)
         ) {
             Text(
                 text = message.text,
@@ -435,6 +654,49 @@ private fun UserMessageBubble(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
+        }
+        if (showActions) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(message.text))
+                        copied = true
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = "Копировать запрос",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "Изменить и переотправить",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Удалить сообщение",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -548,12 +810,75 @@ private fun AttachmentMetaChip(meta: AttachmentMeta) {
 }
 
 @Composable
+private fun ThoughtsAccordion(
+    thoughtsText: String,
+    initiallyExpanded: Boolean
+) {
+    var expanded by remember(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Psychology,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Ход мыслей (Thinking)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Свернуть мысли" else "Развернуть мысли",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Text(
+                        text = thoughtsText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun ModelMessageCard(
     messageId: String,
     text: String,
+    thoughtsText: String,
     modelId: String,
     attachments: List<AttachmentMeta>,
-    durationMs: Long?,
+    telemetry: MessageTelemetry?,
     isStreaming: Boolean,
     isSpeaking: Boolean,
     showRegenerate: Boolean,
@@ -562,6 +887,7 @@ private fun ModelMessageCard(
     onRegenerate: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     var copied by remember { mutableStateOf(false) }
 
     Surface(
@@ -584,9 +910,11 @@ private fun ModelMessageCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    if (modelId == StudioModelOption.IMAGE_MODEL_ID) {
+                    val isImageModel = StudioImageModelOption.entries.any { it.modelId == modelId }
+                    if (isImageModel) {
                         Icon(
                             imageVector = Icons.Outlined.AutoFixHigh,
                             contentDescription = null,
@@ -612,17 +940,28 @@ private fun ModelMessageCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.tertiary
                         )
-                    } else if (durationMs != null && durationMs > 0L) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Text(
-                                text = String.format(Locale.US, "%.1f с", durationMs / 1000.0),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                    } else if (telemetry != null && (telemetry.durationMs > 0L || telemetry.tokenUsage != null)) {
+                        val metricsLabel = buildString {
+                            if (telemetry.durationMs > 0L) {
+                                append(String.format(Locale.US, "%.1f с", telemetry.durationMs / 1000.0))
+                            }
+                            telemetry.tokenUsage?.let { usage ->
+                                if (isNotEmpty()) append(" · ")
+                                append("↑${usage.promptTokens} ↓${usage.candidatesTokens}")
+                            }
+                        }
+                        if (metricsLabel.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Text(
+                                    text = metricsLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -631,7 +970,7 @@ private fun ModelMessageCard(
                         IconButton(
                             onClick = onToggleSpeak,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .testTag("tts_button_$messageId")
                         ) {
                             Icon(
@@ -654,7 +993,7 @@ private fun ModelMessageCard(
                                 clipboard.setText(AnnotatedString(text))
                                 copied = true
                             },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
@@ -665,7 +1004,7 @@ private fun ModelMessageCard(
                         if (showRegenerate) {
                             IconButton(
                                 onClick = onRegenerate,
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Refresh,
@@ -676,6 +1015,13 @@ private fun ModelMessageCard(
                         }
                     }
                 }
+            }
+
+            if (thoughtsText.isNotBlank()) {
+                ThoughtsAccordion(
+                    thoughtsText = thoughtsText,
+                    initiallyExpanded = isStreaming && text.isBlank()
+                )
             }
 
             if (attachments.isNotEmpty()) {
@@ -696,6 +1042,75 @@ private fun ModelMessageCard(
 
             if (text.isNotBlank()) {
                 StudioMarkdownContent(markdown = text)
+            }
+
+            if (telemetry != null && (telemetry.groundingSources.isNotEmpty() || telemetry.webSearchQueries.isNotEmpty() || telemetry.retrievedUrls.isNotEmpty())) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (telemetry.webSearchQueries.isNotEmpty()) {
+                        Text(
+                            text = "Запросы поиска: ${telemetry.webSearchQueries.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (telemetry.groundingSources.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            telemetry.groundingSources.forEach { source ->
+                                AssistChip(
+                                    onClick = {
+                                        runCatching { uriHandler.openUri(source.uri) }
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = source.domain.ifBlank { source.title },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 180.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (telemetry.retrievedUrls.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            telemetry.retrievedUrls.forEach { url ->
+                                AssistChip(
+                                    onClick = { runCatching { uriHandler.openUri(url) } },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Link,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = url.removePrefix("https://").removePrefix("http://"),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 200.dp)
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
