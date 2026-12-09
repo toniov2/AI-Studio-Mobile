@@ -134,6 +134,11 @@ app/src/main/java/com/example/
    firebase emulators:exec --only firestore "node --test firestore.test.js"
    ```
 
+### Автоматическая сборка APK на GitHub (Actions)
+В репозитории настроен workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml):
+- При каждом `push` в любую ветку, `pull_request` или ручном запуске во вкладке **Actions → Build Android APK** GitHub автоматически восстанавливает `debug.keystore`, собирает `AI-Studio-Android.apk` и сохраняет его в **Artifacts**.
+- При создании тега версии (`git tag v1.0.0 && git push origin v1.0.0`) или запуске вручную с флагом `create_release` готовый `AI-Studio-Android.apk` автоматически публикуется во вкладке **Releases**.
+
 ---
 
 ## Приватность и безопасность
