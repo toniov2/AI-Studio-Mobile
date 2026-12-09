@@ -1,0 +1,198 @@
+package com.example.media
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
+
+class SpeechDictationController(private val context: Context) {
+    private var speechRecognizer: SpeechRecognizer? = null
+
+    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+
+    fun startListening(
+        onPartialResult: (String) -> Unit,
+        onFinalResult: (String) -> Unit,
+        onError: (String) -> Unit,
+        onEnded: () -> Unit
+    ): Boolean {
+        if (!isAvailable()) {
+            onError("Голосовая диктовка недоступна на этом устройстве.")
+            return false
+        }
+
+        stopAndDestroy()
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+        speechRecognizer = recognizer
+
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() = Unit
+
+            override fun onError(error: Int) {
+                val msg = when (error) {
+                    SpeechRecognizer.ERROR_AUDIO -> "Ошибка записи аудио"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону"
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "Нет сети для распознавания речи"
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> null
+                    else -> "Не удалось распознать речь"
+                }
+                if (msg != null) onError(msg)
+                onEnded()
+            }
+
+            override fun onResults(results: Bundle?) {
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = matches?.firstOrNull().orEmpty().trim()
+                if (text.isNotEmpty()) {
+                    onFinalResult(text)
+                }
+                onEnded()
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = matches?.firstOrNull().orEmpty().trim()
+                if (text.isNotEmpty()) {
+                    onPartialResult(text)
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+        }
+        recognizer.startListening(intent)
+        return true
+    }
+
+    fun stopListening() {
+        try {
+            speechRecognizer?.stopListening()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun stopAndDestroy() {
+        try {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {
+        } finally {
+            speechRecognizer = null
+        }
+    }
+}
+
+class StudioTtsController(context: Context) {
+    private val _speakingMessageId = MutableStateFlow<String?>(null)
+    val speakingMessageId: StateFlow<String?> = _speakingMessageId.asStateFlow()
+
+    private var isReady = false
+    private var tts: TextToSpeech? = null
+
+    init {
+        tts = TextToSpeech(context.applicationContext) { status ->
+            isReady = (status == TextToSpeech.SUCCESS)
+            if (isReady) {
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) {
+                        if (_speakingMessageId.value == utteranceId) {
+                            _speakingMessageId.value = null
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        if (_speakingMessageId.value == utteranceId) {
+                            _speakingMessageId.value = null
+                        }
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        if (_speakingMessageId.value == utteranceId) {
+                            _speakingMessageId.value = null
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    fun toggleSpeak(messageId: String, rawText: String): Result<Unit> {
+        val engine = tts ?: return Result.failure(IllegalStateException("TTS не инициализирован."))
+        if (!isReady) {
+            return Result.failure(IllegalStateException("Синтезатор речи еще загружается."))
+        }
+        if (_speakingMessageId.value == messageId) {
+            stop()
+            return Result.success(Unit)
+        }
+
+        val cleanText = cleanMarkdownForSpeech(rawText)
+        if (cleanText.isBlank()) {
+            return Result.failure(IllegalStateException("Нет текста для озвучивания."))
+        }
+
+        val hasCyrillic = cleanText.any { it in '\u0400'..'\u04FF' }
+        val targetLocale = if (hasCyrillic) Locale("ru", "RU") else Locale.US
+        val langResult = engine.setLanguage(targetLocale)
+        if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+            engine.language = Locale.getDefault()
+        }
+
+        _speakingMessageId.value = messageId
+        engine.speak(cleanText.take(3800), TextToSpeech.QUEUE_FLUSH, null, messageId)
+        return Result.success(Unit)
+    }
+
+    fun stop() {
+        try {
+            tts?.stop()
+        } catch (_: Exception) {
+        } finally {
+            _speakingMessageId.value = null
+        }
+    }
+
+    fun shutdown() {
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        } finally {
+            tts = null
+            isReady = false
+            _speakingMessageId.value = null
+        }
+    }
+
+    private fun cleanMarkdownForSpeech(raw: String): String {
+        return raw
+            .replace(Regex("```[\\s\\S]*?```"), " Блок кода опущен. ")
+            .replace(Regex("`([^`]*)`"), "$1")
+            .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
+            .replace(Regex("\\*\\*|__|~~"), "")
+            .replace(Regex("^\\s*[-*>+]\\s+", RegexOption.MULTILINE), "")
+            .replace(Regex("\\|"), ", ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+}

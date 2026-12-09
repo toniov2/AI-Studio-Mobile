@@ -1,0 +1,6 @@
+{
+  "name": "AI Studio",
+  "description": "Нативный Android-клиент Google AI Studio с потоковым чатом Gemini, мультимодальным вводом и облачной синхронизацией через Google-аккаунт.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

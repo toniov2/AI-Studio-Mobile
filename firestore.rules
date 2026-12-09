@@ -1,0 +1,169 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidModelName(name) {
+      return name is string && name in [
+        'gemini-4-hydrogen',
+        'gemini-3.5-flash-lite',
+        'gemini-3.8-flash',
+        'gemini-4-argon',
+        'gemini-nano-banana-2.1'
+      ];
+    }
+
+    function isValidThinkingLevel(level) {
+      return level is string && level in ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'];
+    }
+
+    function isValidSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             isValidModelName(data.modelName) &&
+             data.systemInstruction is string && data.systemInstruction.size() <= 8000 &&
+             data.temperature is number && data.temperature >= 0.0 && data.temperature <= 2.0 &&
+             isValidThinkingLevel(data.thinkingLevel) &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 10000;
+    }
+
+    function isValidAttachmentItem(att) {
+      return att is map &&
+             att.keys().hasAll(['kind', 'name', 'mimeType', 'sizeBytes']) &&
+             att.keys().hasOnly(['kind', 'name', 'mimeType', 'sizeBytes']) &&
+             att.kind is string && att.kind in ['IMAGE', 'DOCUMENT', 'AUDIO'] &&
+             att.name is string && att.name.size() >= 1 && att.name.size() <= 240 &&
+             att.mimeType is string && att.mimeType.size() >= 1 && att.mimeType.size() <= 120 &&
+             att.sizeBytes is int && att.sizeBytes >= 0 && att.sizeBytes <= 25000000;
+    }
+
+    function isValidMessage(data, userId, sessionId) {
+      return data.userId is string && data.userId == userId &&
+             data.sessionId is string && data.sessionId == sessionId &&
+             data.role is string && data.role in ['user', 'model'] &&
+             data.text is string && data.text.size() <= 64000 &&
+             data.modelUsed is string && data.modelUsed.size() <= 64 &&
+             data.attachments is list && data.attachments.size() <= 10 &&
+             (data.attachments.size() == 0 || isValidAttachmentItem(data.attachments[0]));
+    }
+
+    function isValidPreset(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.systemInstruction is string && data.systemInstruction.size() <= 8000 &&
+             data.starterPrompt is string && data.starterPrompt.size() <= 4000 &&
+             isValidModelName(data.modelName) &&
+             data.temperature is number && data.temperature >= 0.0 && data.temperature <= 2.0;
+    }
+
+    match /users/{userId}/sessions/{sessionId} {
+      allow list: if isOwner(userId);
+      allow get, delete: if isOwner(userId) && isValidId(sessionId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'modelName', 'systemInstruction',
+                         'temperature', 'thinkingLevel', 'messageCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'modelName', 'systemInstruction',
+                         'temperature', 'thinkingLevel', 'messageCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidSession(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       isValidSession(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'modelName', 'systemInstruction',
+                         'temperature', 'thinkingLevel', 'messageCount', 'updatedAt'
+                       ]);
+
+      match /messages/{messageId} {
+        allow list: if isOwner(userId) && isValidId(sessionId);
+        allow get, delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidId(messageId) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)) &&
+                         incoming().keys().hasAll([
+                           'userId', 'sessionId', 'role', 'text',
+                           'modelUsed', 'attachments', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'sessionId', 'role', 'text',
+                           'modelUsed', 'attachments', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidMessage(incoming(), userId, sessionId);
+
+        allow update: if false;
+      }
+    }
+
+    match /users/{userId}/presets/{presetId} {
+      allow list: if isOwner(userId);
+      allow get, delete: if isOwner(userId) && isValidId(presetId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'description', 'systemInstruction',
+                         'starterPrompt', 'modelName', 'temperature',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'description', 'systemInstruction',
+                         'starterPrompt', 'modelName', 'temperature',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidPreset(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       isValidPreset(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'systemInstruction',
+                         'starterPrompt', 'modelName', 'temperature', 'updatedAt'
+                       ]);
+    }
+  }
+}
