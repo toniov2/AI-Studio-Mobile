@@ -411,7 +411,14 @@ fun MessageFeed(
     val isBusy = generationState is GenerationUiState.Thinking ||
         generationState is GenerationUiState.Streaming
     val showScrollToBottom by remember {
-        derivedStateOf { listState.canScrollForward }
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()
+            listState.canScrollForward &&
+                lastVisible != null &&
+                (lastVisible.index < layoutInfo.totalItemsCount - 1 ||
+                    lastVisible.offset + lastVisible.size > layoutInfo.viewportEndOffset + 24)
+        }
     }
 
     LaunchedEffect(messages.size, streamingText, generationState, compareState?.left?.text, compareState?.right?.text) {
@@ -431,8 +438,10 @@ fun MessageFeed(
                 .widthIn(max = 920.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(
-                horizontal = if (compactDensity) 12.dp else 16.dp,
-                vertical = if (compactDensity) 10.dp else 16.dp
+                start = if (compactDensity) 12.dp else 16.dp,
+                end = if (compactDensity) 12.dp else 16.dp,
+                top = if (compactDensity) 10.dp else 16.dp,
+                bottom = 68.dp
             ),
             verticalArrangement = Arrangement.spacedBy(if (compactDensity) 10.dp else 16.dp)
         ) {

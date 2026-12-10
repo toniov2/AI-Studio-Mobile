@@ -784,8 +784,14 @@ class GeminiStudioRepository {
                 "Генерация остановлена (достигнут лимит Max Output Tokens или стоп-последовательность). Увеличьте Max Tokens в настройках."
             e is QuotaExceededException || raw.contains("429") ->
                 "Превышен лимит запросов (429). Подождите несколько секунд или переключитесь на Gemini 3.5 Flash-Lite."
-            raw.contains("403") || raw.contains("app check", ignoreCase = true) ->
-                "Ошибка доступа / App Check (403). Проверьте подключение к Firebase и актуальность конфигурации."
+            raw.contains("403") || raw.contains("app check", ignoreCase = true) -> {
+                val detail = raw.trim().take(180)
+                if (detail.isNotBlank()) {
+                    "Ошибка доступа / App Check (403): $detail"
+                } else {
+                    "Ошибка доступа / App Check (403). Проверьте подключение к Firebase и актуальность конфигурации."
+                }
+            }
             raw.contains("503") || raw.contains("unavailable", ignoreCase = true) || raw.contains("overloaded", ignoreCase = true) ->
                 "Сервер Gemini временно перегружен (503). Повторите запрос через пару секунд или выберите Flash-Lite."
             e is TimeoutCancellationException || e is RequestTimeoutException || raw.contains("504") || raw.contains("deadline exceeded", ignoreCase = true) ->
