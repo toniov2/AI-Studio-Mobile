@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -18,16 +19,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.WrapText
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +45,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -54,6 +59,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.StudioCodeTextStyle
+import com.example.ui.theme.StudioMotion
 import kotlinx.coroutines.delay
 
 internal sealed interface MarkdownBlock {
@@ -141,7 +147,10 @@ fun CodeBlockCard(
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
+    val previewHandler = LocalCodePreviewHandler.current
+    val canPreview = previewHandler != null && PreviewArtifactExtractor.isPreviewableLanguage(language)
     var copied by remember { mutableStateOf(false) }
+    var wrapLines by remember { mutableStateOf(false) }
     val palette = rememberSyntaxPalette()
     val highlighted = remember(code, language, palette) {
         highlightCode(code = code, language = language, palette = palette)
@@ -158,7 +167,9 @@ fun CodeBlockCard(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
     ) {
         Column {
             Row(
@@ -174,26 +185,67 @@ fun CodeBlockCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                IconButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(code))
-                        copied = true
-                    },
-                    modifier = Modifier.size(36.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
-                    Icon(
-                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        contentDescription = "Копировать код",
-                        tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    if (canPreview) {
+                        IconButton(
+                            onClick = { previewHandler?.invoke(language, code) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("code_preview_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Visibility,
+                                contentDescription = "Открыть Live Превью",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { wrapLines = !wrapLines },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("code_wrap_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.WrapText,
+                            contentDescription = if (wrapLines) "Отключить перенос строк" else "Перенос длинных строк",
+                            tint = if (wrapLines) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(code))
+                            copied = true
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("code_copy_button")
+                    ) {
+                        Icon(
+                            imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = "Копировать код",
+                            tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(12.dp)
+                modifier = if (wrapLines) {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp)
+                }
             ) {
                 Text(
                     text = highlighted,
@@ -340,6 +392,9 @@ private fun ProseBlock(text: String) {
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         lines.forEach { rawLine ->
+            val indentSpaces = rawLine.takeWhile { it == ' ' || it == '\t' }
+                .sumOf { if (it == '\t') 4 else 1 }
+            val nestedPadding = (4 + (indentSpaces / 2).coerceAtMost(4) * 14).dp
             val trimmed = rawLine.trimStart()
             val numberedMatch = numberedListRegex.matchEntire(trimmed)
             when {
@@ -376,7 +431,7 @@ private fun ProseBlock(text: String) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top,
-                        modifier = Modifier.padding(start = 4.dp)
+                        modifier = Modifier.padding(start = nestedPadding)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.CheckBox,
@@ -397,7 +452,7 @@ private fun ProseBlock(text: String) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top,
-                        modifier = Modifier.padding(start = 4.dp)
+                        modifier = Modifier.padding(start = nestedPadding)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.CheckBoxOutlineBlank,
@@ -414,13 +469,14 @@ private fun ProseBlock(text: String) {
                         )
                     }
                 }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ") -> {
+                    val bulletGlyph = if (indentSpaces >= 2) "◦" else "•"
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(start = 4.dp)
+                        modifier = Modifier.padding(start = nestedPadding)
                     ) {
                         Text(
-                            text = "•",
+                            text = bulletGlyph,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -434,7 +490,7 @@ private fun ProseBlock(text: String) {
                 numberedMatch != null -> {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(start = 4.dp)
+                        modifier = Modifier.padding(start = nestedPadding)
                     ) {
                         Text(
                             text = numberedMatch.groupValues[1],
@@ -524,7 +580,7 @@ internal fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             continue
         }
 
-        if (trimmed.startsWith("> ")) {
+        if (trimmed.startsWith(">")) {
             flushProse()
             val quoteLines = mutableListOf<String>()
             while (i < lines.size && lines[i].trim().startsWith(">")) {
@@ -572,6 +628,28 @@ private fun buildInlineAnnotated(
     linkColor: Color,
     uriHandler: UriHandler
 ): AnnotatedString = buildAnnotatedString {
+    appendFormattedInline(
+        text = text,
+        inlineCodeBg = inlineCodeBg,
+        inlineCodeFg = inlineCodeFg,
+        linkColor = linkColor,
+        uriHandler = uriHandler,
+        depth = 0
+    )
+}
+
+private fun AnnotatedString.Builder.appendFormattedInline(
+    text: String,
+    inlineCodeBg: Color,
+    inlineCodeFg: Color,
+    linkColor: Color,
+    uriHandler: UriHandler,
+    depth: Int
+) {
+    if (depth > 3) {
+        append(text)
+        return
+    }
     var i = 0
     while (i < text.length) {
         when {
@@ -608,11 +686,54 @@ private fun buildInlineAnnotated(
                     i++
                 }
             }
+            (text.startsWith("https://", i) || text.startsWith("http://", i)) &&
+                (i == 0 || text[i - 1].isWhitespace() || text[i - 1] in setOf('(', '[', '<')) -> {
+                var end = i
+                while (end < text.length && !text[end].isWhitespace() && text[end] !in setOf('<', '>', '"')) {
+                    end++
+                }
+                while (end > i + 8 && text[end - 1] in setOf('.', ',', ';', ':', ')', ']', '!', '?')) {
+                    if (text[end - 1] == ')' && text.substring(i, end).count { it == '(' } == text.substring(i, end).count { it == ')' }) {
+                        break
+                    }
+                    end--
+                }
+                val url = text.substring(i, end)
+                val link = LinkAnnotation.Url(
+                    url = url,
+                    styles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = linkColor,
+                            textDecoration = TextDecoration.Underline,
+                            fontWeight = FontWeight.Medium
+                        )
+                    ),
+                    linkInteractionListener = {
+                        runCatching { uriHandler.openUri(url) }
+                    }
+                )
+                withLink(link) {
+                    append(url)
+                }
+                i = end
+            }
+            text.startsWith("***", i) -> {
+                val end = text.indexOf("***", i + 3)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Italic)) {
+                        appendFormattedInline(text.substring(i + 3, end), inlineCodeBg, inlineCodeFg, linkColor, uriHandler, depth + 1)
+                    }
+                    i = end + 3
+                } else {
+                    append("***")
+                    i += 3
+                }
+            }
             text.startsWith("**", i) -> {
                 val end = text.indexOf("**", i + 2)
                 if (end != -1) {
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                        append(text.substring(i + 2, end))
+                        appendFormattedInline(text.substring(i + 2, end), inlineCodeBg, inlineCodeFg, linkColor, uriHandler, depth + 1)
                     }
                     i = end + 2
                 } else {
@@ -624,7 +745,7 @@ private fun buildInlineAnnotated(
                 val end = text.indexOf("~~", i + 2)
                 if (end != -1) {
                     withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                        append(text.substring(i + 2, end))
+                        appendFormattedInline(text.substring(i + 2, end), inlineCodeBg, inlineCodeFg, linkColor, uriHandler, depth + 1)
                     }
                     i = end + 2
                 } else {
@@ -654,7 +775,7 @@ private fun buildInlineAnnotated(
                 val end = text.indexOf('*', i + 1)
                 if (end != -1 && end > i + 1 && !text[end - 1].isWhitespace()) {
                     withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                        append(text.substring(i + 1, end))
+                        appendFormattedInline(text.substring(i + 1, end), inlineCodeBg, inlineCodeFg, linkColor, uriHandler, depth + 1)
                     }
                     i = end + 1
                 } else {
@@ -672,13 +793,15 @@ private fun buildInlineAnnotated(
 
 private val CODE_KEYWORDS = setOf(
     "fun", "val", "var", "class", "object", "interface", "enum", "sealed", "data",
+    "inline", "reified", "companion", "throw", "throws", "this", "super", "in", "is",
     "suspend", "override", "private", "public", "internal", "return", "if", "else",
     "when", "for", "while", "try", "catch", "finally", "import", "package", "true",
     "false", "null", "def", "elif", "None", "True", "False", "print", "async", "await",
-    "from", "as", "with", "yield", "lambda", "const", "let", "function", "export",
-    "default", "type", "curl", "echo", "if", "then", "fi", "done", "SELECT", "FROM",
-    "WHERE", "INSERT", "UPDATE", "DELETE", "CREATE", "TABLE", "JOIN", "GROUP",
-    "ORDER", "BY", "select", "from", "where"
+    "from", "as", "with", "yield", "lambda", "self", "cls", "except", "raise", "pass",
+    "break", "continue", "not", "and", "or", "const", "let", "function", "export",
+    "default", "type", "implements", "extends", "undefined", "NaN", "curl", "echo",
+    "then", "fi", "done", "SELECT", "FROM", "WHERE", "INSERT", "UPDATE", "DELETE",
+    "CREATE", "TABLE", "JOIN", "GROUP", "ORDER", "BY", "select", "from", "where"
 )
 
 private fun highlightCode(

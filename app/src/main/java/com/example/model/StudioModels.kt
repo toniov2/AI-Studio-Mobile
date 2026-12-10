@@ -60,6 +60,20 @@ enum class StudioImageModelOption(
     }
 }
 
+enum class StudioImageStylePreset(
+    val label: String,
+    val promptSuffix: String
+) {
+    NONE("Без стиля", ""),
+    PHOTOREAL("Фотореализм", "photorealistic, ultra detailed, natural lighting, 8k"),
+    CINEMATIC("Кинокадр", "cinematic film still, dramatic lighting, shallow depth of field, anamorphic"),
+    ISOMETRIC_3D("3D Изометрия", "clean isometric 3D render, soft studio lighting, smooth materials"),
+    MINIMALIST("Минимализм", "minimalist flat vector design, clean lines, balanced negative space"),
+    NEON_CYBER("Неон", "cyberpunk neon glow, cobalt and violet reflections, dark atmosphere"),
+    WATERCOLOR("Акварель", "soft watercolor illustration, artistic brush strokes, textured paper"),
+    UI_MOCKUP("UI-концепт", "modern mobile app UI concept, crisp typography, Material 3 aesthetic")
+}
+
 enum class StudioSafetyPreset(
     val label: String,
     val description: String,
@@ -102,14 +116,108 @@ data class GroundingSource(
     val uri: String
 )
 
+data class ToolCallTrace(
+    val name: String,
+    val argsJson: String,
+    val resultJson: String
+)
+
 data class MessageTelemetry(
     val durationMs: Long = 0L,
     val thoughtsText: String = "",
     val tokenUsage: TokenUsageSummary? = null,
     val webSearchQueries: List<String> = emptyList(),
     val groundingSources: List<GroundingSource> = emptyList(),
-    val retrievedUrls: List<String> = emptyList()
+    val retrievedUrls: List<String> = emptyList(),
+    val toolCalls: List<ToolCallTrace> = emptyList()
 )
+
+data class FewShotExample(
+    val id: String = UUID.randomUUID().toString(),
+    val userText: String,
+    val modelText: String,
+    val enabled: Boolean = true
+)
+
+enum class BuiltinToolId(
+    val functionName: String,
+    val title: String,
+    val subtitle: String
+) {
+    DATETIME(
+        functionName = "get_current_datetime",
+        title = "Текущая дата и время",
+        subtitle = "Точное время устройства, день недели и часовой пояс"
+    ),
+    CALCULATOR(
+        functionName = "calculate_math",
+        title = "Точный калькулятор",
+        subtitle = "Безопасный движок формул (sin, cos, sqrt, степени)"
+    ),
+    RANDOM_UUID(
+        functionName = "generate_random_and_uuid",
+        title = "UUID и генератор чисел",
+        subtitle = "Случайные числа в диапазоне и UUID v4"
+    ),
+    WORKSPACE_INFO(
+        functionName = "get_studio_workspace_info",
+        title = "Состояние студии",
+        subtitle = "Модель, температура, режим и активные параметры"
+    ),
+    CHAT_SEARCH(
+        functionName = "search_current_chat",
+        title = "Поиск по текущему чату",
+        subtitle = "Мгновенный поиск фактов в истории диалога"
+    )
+}
+
+data class CustomFunctionDef(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val description: String,
+    val paramName: String = "query",
+    val paramDescription: String = "Входной параметр запроса",
+    val mockResponseJson: String = "{\"status\":\"ok\",\"data\":\"Пример ответа функции\"}",
+    val enabled: Boolean = true
+)
+
+data class QuickFollowUpAction(
+    val id: String,
+    val label: String,
+    val promptText: String
+)
+
+val QUICK_FOLLOW_UP_ACTIONS = listOf(
+    QuickFollowUpAction("shorter", "Короче", "Сократи предыдущий ответ до 3–5 ключевых тезисов."),
+    QuickFollowUpAction("deeper", "Подробнее", "Раскрой предыдущий ответ глубже с деталями и нюансами."),
+    QuickFollowUpAction("code", "С кодом", "Добавь практический рабочий пример кода к предыдущему ответу."),
+    QuickFollowUpAction("table", "В таблицу", "Представь ключевую информацию из предыдущего ответа в виде таблицы Markdown."),
+    QuickFollowUpAction("translate_en", "На English", "Переведи предыдущий ответ на естественный технический английский язык.")
+)
+
+object PromptVariableUtils {
+    private val VAR_REGEX = Regex("\\{\\{\\s*([a-zA-Z0-9_а-яА-ЯёЁ-]+)\\s*\\}\\}")
+
+    fun extractVariables(vararg texts: String): List<String> {
+        val found = linkedSetOf<String>()
+        for (txt in texts) {
+            VAR_REGEX.findAll(txt).forEach { match ->
+                val name = match.groupValues[1].trim()
+                if (name.isNotEmpty()) found.add(name)
+            }
+        }
+        return found.toList()
+    }
+
+    fun substituteVariables(text: String, values: Map<String, String>): String {
+        if (values.isEmpty() || !text.contains("{{")) return text
+        return VAR_REGEX.replace(text) { match ->
+            val key = match.groupValues[1].trim()
+            val replacement = values[key]
+            if (!replacement.isNullOrBlank()) replacement else match.value
+        }
+    }
+}
 
 enum class JsonFieldType(val label: String, val jsonTypeName: String) {
     STRING("Текст", "string"),
@@ -376,8 +484,35 @@ val BUILTIN_QUICK_PRESETS = listOf(
         title = "Технический переводчик",
         description = "Естественный перевод документации RU ↔ EN с сохранением терминов",
         systemInstruction = "Ты — профессиональный технический переводчик. Переводи текст точно, сохраняя Markdown-разметку, блоки кода и общепринятую IT-терминологию.",
-        starterPrompt = "Переведи следующий текст:",
+        starterPrompt = "Переведи на {{язык}} следующий текст:",
         modelName = StudioModelOption.GEMINI_3_5_FLASH_LITE.modelId,
+        temperature = 0.3
+    ),
+    PromptPreset(
+        id = "builtin_security_auditor",
+        title = "Аудитор кода и багов",
+        description = "Поиск уязвимостей, утечек памяти и гонок данных",
+        systemInstruction = "Ты — опытный инженер по безопасности и надежности. Находи реальные баги, гонки потоков, проблемы null-safety и уязвимости. Предлагай минимальные точные патчи.",
+        starterPrompt = "Проверь этот код на баги и узкие места:",
+        modelName = StudioModelOption.GEMINI_4_ARGON.modelId,
+        temperature = 0.2
+    ),
+    PromptPreset(
+        id = "builtin_prompt_vars",
+        title = "Шаблон с переменными {{...}}",
+        description = "Демонстрация переменных промпта для быстрой подстановки значений",
+        systemInstruction = "Ты — продуктовый стратег. Готовь четкий план запуска с метриками и рисками.",
+        starterPrompt = "Составь краткую концепцию продукта «{{продукт}}» для аудитории «{{аудитория}}» с главным акцентом на {{преимущество}}.",
+        modelName = StudioModelOption.GEMINI_4_HYDROGEN.modelId,
+        temperature = 0.8
+    ),
+    PromptPreset(
+        id = "builtin_sql_expert",
+        title = "SQL и Базы данных",
+        description = "Проектирование схем, индексов и оптимизация запросов",
+        systemInstruction = "Ты — эксперт по PostgreSQL, SQLite и Firestore. Проектируй нормализованные схемы, объясняй выбор индексов и пиши оптимальные запросы.",
+        starterPrompt = "Спроектируй схему и запросы для задачи:",
+        modelName = StudioModelOption.GEMINI_4_HYDROGEN.modelId,
         temperature = 0.3
     )
 )
@@ -390,10 +525,20 @@ data class StarterPromptCard(
     val kindHint: String,
     val recommendedMode: StudioRunMode = StudioRunMode.CHAT,
     val enableSearch: Boolean = false,
-    val enableCodeExecution: Boolean = false
+    val enableCodeExecution: Boolean = false,
+    val enableFunctions: Boolean = false
 )
 
 val DEFAULT_STARTER_CARDS = listOf(
+    StarterPromptCard(
+        title = "Function Calling (Живые инструменты)",
+        subtitle = "Модель сама вызывает время, калькулятор, UUID или поиск по чату",
+        prompt = "Какое сейчас точное время и день недели? И еще вычисли (150000 * 1.18^3) + sqrt(2025) и сгенерируй UUID для нового релиза.",
+        systemInstruction = "Для времени, точных расчетов и UUID обязательно вызывай доступные инструменты-функции.",
+        kindHint = "FUNCTIONS",
+        recommendedMode = StudioRunMode.CHAT,
+        enableFunctions = true
+    ),
     StarterPromptCard(
         title = "Поиск Google + живые источники",
         subtitle = "Grounding with Google Search со ссылками и проверкой фактов",
@@ -423,7 +568,7 @@ val DEFAULT_STARTER_CARDS = listOf(
     StarterPromptCard(
         title = "Генерация и правка фото AI",
         subtitle = "Nano Banana 2.1 / Pro: создайте изображение 1K–4K или измените фото",
-        prompt = "Минималистичная футуристичная студия разработчика с неоновым кобальтовым освещением, изометрический 3D-рендер",
+        prompt = "Минималистичная футуристичная студия разработчика с неоновым кобальтовым освещением",
         systemInstruction = "",
         kindHint = "IMAGE_GEN",
         recommendedMode = StudioRunMode.IMAGE_GEN
@@ -435,5 +580,13 @@ val DEFAULT_STARTER_CARDS = listOf(
         systemInstruction = "Возвращай точные значения согласно заданной JSON-схеме.",
         kindHint = "JSON",
         recommendedMode = StudioRunMode.STRUCTURED_JSON
+    ),
+    StarterPromptCard(
+        title = "Промпт с переменными {{...}}",
+        subtitle = "Подставляйте значения в поля прямо над строкой ввода",
+        prompt = "Объясни тему «{{тема}}» простыми словами для уровня «{{уровень}}» за 3 минуты и дай 2 вопроса для самопроверки.",
+        systemInstruction = "Объясняй ясно, с жизненными аналогиями.",
+        kindHint = "VARIABLES",
+        recommendedMode = StudioRunMode.CHAT
     )
 )

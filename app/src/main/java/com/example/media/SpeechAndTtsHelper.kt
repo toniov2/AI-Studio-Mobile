@@ -150,7 +150,7 @@ class StudioTtsController(context: Context) {
         }
     }
 
-    fun toggleSpeak(messageId: String, rawText: String): Result<Unit> {
+    fun toggleSpeak(messageId: String, rawText: String, speechRate: Float = 1.0f): Result<Unit> {
         val engine = tts ?: return Result.failure(IllegalStateException("TTS не инициализирован."))
         if (!isReady) {
             return Result.failure(IllegalStateException("Синтезатор речи еще загружается."))
@@ -172,6 +172,7 @@ class StudioTtsController(context: Context) {
             engine.language = Locale.getDefault()
         }
 
+        engine.setSpeechRate(speechRate.coerceIn(0.75f, 1.6f))
         _speakingMessageId.value = messageId
         engine.speak(cleanText.take(3800), TextToSpeech.QUEUE_FLUSH, null, messageId)
         return Result.success(Unit)
@@ -198,15 +199,31 @@ class StudioTtsController(context: Context) {
         }
     }
 
-    private fun cleanMarkdownForSpeech(raw: String): String {
-        return raw
-            .replace(Regex("```[\\s\\S]*?```"), " Блок кода опущен. ")
-            .replace(Regex("`([^`]*)`"), "$1")
-            .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
-            .replace(Regex("\\*\\*|__|~~"), "")
-            .replace(Regex("^\\s*[-*>+]\\s+", RegexOption.MULTILINE), "")
-            .replace(Regex("\\|"), ", ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+    companion object {
+        private val CODE_FENCE_REGEX = Regex("```[\\s\\S]*?```")
+        private val INLINE_CODE_REGEX = Regex("`([^`]*)`")
+        private val MARKDOWN_IMAGE_REGEX = Regex("!\\[([^\\]]*)\\]\\([^)]+\\)")
+        private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)\\]\\((https?://[^)\\s]+)\\)")
+        private val BARE_URL_REGEX = Regex("https?://\\S+")
+        private val HEADING_REGEX = Regex("^#{1,6}\\s*", RegexOption.MULTILINE)
+        private val DIVIDER_REGEX = Regex("^\\s*(?:---|\\*\\*\\*|___)\\s*$", RegexOption.MULTILINE)
+        private val LIST_PREFIX_REGEX = Regex("^\\s*(?:[-*>+]|\\d+\\.)\\s+", RegexOption.MULTILINE)
+        private val EMPHASIS_REGEX = Regex("(\\*\\*\\*|\\*\\*|__|~~|\\*)")
+
+        internal fun cleanMarkdownForSpeech(raw: String): String {
+            return raw
+                .replace(CODE_FENCE_REGEX, " Блок кода опущен. ")
+                .replace(INLINE_CODE_REGEX, "$1")
+                .replace(MARKDOWN_IMAGE_REGEX, "$1")
+                .replace(MARKDOWN_LINK_REGEX, "$1")
+                .replace(BARE_URL_REGEX, "")
+                .replace(DIVIDER_REGEX, " ")
+                .replace(HEADING_REGEX, "")
+                .replace(LIST_PREFIX_REGEX, "")
+                .replace(EMPHASIS_REGEX, "")
+                .replace("|", ", ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
     }
 }

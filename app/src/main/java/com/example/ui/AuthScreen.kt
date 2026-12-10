@@ -51,7 +51,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -69,7 +72,13 @@ import com.example.auth.AuthDiagnosticInfo
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.collectAuthDiagnostics
 import com.example.auth.onGoogleSignInClicked
+import com.example.ui.theme.ExpressiveStaggeredReveal
+import com.example.ui.theme.GeminiCyan
+import com.example.ui.theme.GeminiSapphire
 import com.example.ui.theme.StudioCodeTextStyle
+import com.example.ui.theme.StudioMotion
+import com.example.ui.theme.expressivePress
+import com.example.ui.theme.rememberGeminiAuroraBrush
 
 @Composable
 fun AuthScreen(
@@ -81,30 +90,44 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingAutoSignIn by remember { mutableStateOf(true) }
+    var autoSignInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
     val diagnostics = remember(context) { collectAuthDiagnostics(context) }
 
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
+        autoSignInJob = attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
             scope = scope,
             onAuthSuccess = {
-                isCheckingAutoSignIn = false
+                autoSignInJob = null
                 onAuthSuccess()
             },
             onUnauthenticated = {
-                isCheckingAutoSignIn = false
+                autoSignInJob = null
             }
         )
     }
 
+    val heroAurora = rememberGeminiAuroraBrush(active = true, alpha = 0.65f)
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            GeminiSapphire.copy(alpha = 0.16f),
+                            GeminiCyan.copy(alpha = 0.06f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.14f),
+                        radius = size.maxDimension * 0.55f
+                    )
+                )
+            }
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
@@ -117,83 +140,98 @@ fun AuthScreen(
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            ExpressiveStaggeredReveal(index = 0) {
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.2.dp, heroAurora),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(56.dp)
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         Image(
-                            painter = painterResource(id = R.drawable.ic_studio_mark),
-                            contentDescription = "Логотип AI Studio",
+                            painter = painterResource(id = R.drawable.img_studio_hero),
+                            contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            alpha = 0.30f,
+                            modifier = Modifier.matchParentSize()
                         )
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Gemini Multimodal Workspace",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 22.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_studio_mark),
+                                    contentDescription = "Логотип AI Studio",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Gemini Multimodal Workspace",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            Text(
-                text = stringResource(R.string.auth_subtitle),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center
-            )
+            ExpressiveStaggeredReveal(index = 1) {
+                Text(
+                    text = stringResource(R.string.auth_subtitle),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ),
-                shape = MaterialTheme.shapes.large
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+            ExpressiveStaggeredReveal(index = 2) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    shape = MaterialTheme.shapes.large
                 ) {
-                    AuthFeatureRow(
-                        icon = Icons.Outlined.AutoAwesome,
-                        title = "Полный Google AI Studio в телефоне и планшете",
-                        subtitle = "Поиск Google, URL-контекст, выполнение кода, Think-шаги, Compare и JSON"
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Outlined.PermMedia,
-                        title = "Мультимодальный ввод и генерация фото",
-                        subtitle = "Камера, фото, PDF/TXT, аудио, диктовка голосом и Nano Banana 2.1 (1K–4K)"
-                    )
-                    AuthFeatureRow(
-                        icon = Icons.Outlined.CloudSync,
-                        title = "Облачная синхронизация",
-                        subtitle = "История чатов, системные инструкции и пресеты в вашем аккаунте"
-                    )
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        AuthFeatureRow(
+                            icon = Icons.Outlined.AutoAwesome,
+                            title = "Полный Google AI Studio в телефоне и планшете",
+                            subtitle = "Поиск Google, URL-контекст, Live Превью, Think-шаги, Compare и JSON"
+                        )
+                        AuthFeatureRow(
+                            icon = Icons.Outlined.PermMedia,
+                            title = "Мультимодальный ввод и генерация фото",
+                            subtitle = "Камера, фото, PDF/TXT, аудио, диктовка голосом и Nano Banana 2.1 (1K–4K)"
+                        )
+                        AuthFeatureRow(
+                            icon = Icons.Outlined.CloudSync,
+                            title = "Облачная синхронизация",
+                            subtitle = "История чатов, системные инструкции и пресеты в вашем аккаунте"
+                        )
+                    }
                 }
             }
 
@@ -218,7 +256,7 @@ fun AuthScreen(
                             tint = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Text(
-                            text = "Внимание: SHA-1 подписи этого APK (${diagnostics.appSha1}) не совпадает с ключом Firebase. Проверьте, что debug.keystore.base64 загружен в репозиторий GitHub.",
+                            text = "Подпись этого APK (${diagnostics.appSha1}) не зарегистрирована в Firebase. Добавьте секрет DEBUG_KEYSTORE_BASE64 в GitHub (из файла debug.keystore.base64) и пересоберите APK.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -245,6 +283,8 @@ fun AuthScreen(
 
             Button(
                 onClick = {
+                    autoSignInJob?.cancel()
+                    autoSignInJob = null
                     errorMessage = null
                     isLoading = true
                     onGoogleSignInClicked(
@@ -266,7 +306,7 @@ fun AuthScreen(
                         }
                     )
                 },
-                enabled = !isLoading && !isCheckingAutoSignIn,
+                enabled = !isLoading,
                 shape = MaterialTheme.shapes.large,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -275,9 +315,10 @@ fun AuthScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
+                    .expressivePress(enabled = !isLoading)
                     .testTag("google_sign_in_button")
             ) {
-                if (isLoading || isCheckingAutoSignIn) {
+                if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
                         color = MaterialTheme.colorScheme.onPrimary,
@@ -285,7 +326,7 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = if (isCheckingAutoSignIn) "Проверка сессии…" else "Вход через Google…",
+                        text = "Вход через Google…",
                         style = MaterialTheme.typography.labelLarge
                     )
                 } else {
@@ -300,6 +341,8 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = {
+                        autoSignInJob?.cancel()
+                        autoSignInJob = null
                         errorMessage = null
                         isLoading = true
                         onGoogleSignInClicked(
@@ -321,9 +364,11 @@ fun AuthScreen(
                             }
                         )
                     },
-                    enabled = !isLoading && !isCheckingAutoSignIn,
+                    enabled = !isLoading,
                     shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("google_id_fallback_button")
                 ) {
                     Text("Альтернативный вход (Google ID)")
                 }
@@ -340,7 +385,10 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            TextButton(onClick = { showDiagnostics = true }) {
+            TextButton(
+                onClick = { showDiagnostics = true },
+                modifier = Modifier.testTag("auth_diagnostics_button")
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.BugReport,
                     contentDescription = null,
@@ -372,7 +420,10 @@ private fun AuthDiagnosticsDialog(
         onDismissRequest = onDismiss,
         title = { Text("Диагностика входа") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 DiagnosticRow("Package ID", info.packageName)
                 DiagnosticRow("Firebase Project", info.firebaseProjectId ?: "Не инициализирован")
                 DiagnosticRow(
@@ -417,11 +468,25 @@ private fun AuthDiagnosticsDialog(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "SHA-1: ${info.appSha1}",
-                        style = StudioCodeTextStyle,
-                        modifier = Modifier.padding(10.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "SHA-1 APK: ${info.appSha1}",
+                            style = StudioCodeTextStyle
+                        )
+                        Text(
+                            text = "Ожидается: ${info.expectedSha1}",
+                            style = StudioCodeTextStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "SHA-256: ${info.appSha256}",
+                            style = StudioCodeTextStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         },
@@ -430,7 +495,8 @@ private fun AuthDiagnosticsDialog(
                 onClick = {
                     clipboard.setText(AnnotatedString(info.appSha1))
                     copied = true
-                }
+                },
+                modifier = Modifier.testTag("copy_sha1_button")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
@@ -478,8 +544,7 @@ private fun AuthFeatureRow(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(

@@ -96,6 +96,32 @@ class StudioCloudRepository(
         )
     }
 
+    suspend fun getMessagesOnce(userId: String, sessionId: String): Result<List<ChatMessage>> {
+        var docPath = "users/$userId/sessions/$sessionId/messages"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Active user mismatch" }
+            require(sessionId.isNotBlank()) { "Session ID required" }
+
+            val snapshot = db.collection("users").document(uid)
+                .collection("sessions").document(sessionId)
+                .collection("messages")
+                .orderBy("createdAt", Query.Direction.ASCENDING)
+                .get()
+                .await()
+            val list = snapshot.toObjects(
+                ChatMessage::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, docPath)
+            Result.failure(e)
+        }
+    }
+
     fun observePresets(userId: String): Flow<List<PromptPreset>> = flow {
         require(userId.isNotBlank()) { "User ID must not be blank" }
         val path = "users/$userId/presets"
@@ -135,8 +161,8 @@ class StudioCloudRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Active user mismatch" }
-            val safeTitle = title.trim().ifBlank { "Новый чат" }.take(160)
-            val safeSystem = systemInstruction.take(8000)
+            val safeTitle = truncateUtf8Bytes(title.trim().ifBlank { "Новый чат" }, 160)
+            val safeSystem = truncateUtf8Bytes(systemInstruction, 8000)
             val safeTemp = temperature.coerceIn(0.0, 2.0)
             val coercedThinking = model.coerceThinkingLevel(thinkingLevel)
 
@@ -185,13 +211,13 @@ class StudioCloudRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (title != null) {
-                updates["title"] = title.trim().ifBlank { "Новый чат" }.take(160)
+                updates["title"] = truncateUtf8Bytes(title.trim().ifBlank { "Новый чат" }, 160)
             }
             if (model != null) {
                 updates["modelName"] = model.modelId
             }
             if (systemInstruction != null) {
-                updates["systemInstruction"] = systemInstruction.take(8000)
+                updates["systemInstruction"] = truncateUtf8Bytes(systemInstruction, 8000)
             }
             if (temperature != null) {
                 updates["temperature"] = temperature.coerceIn(0.0, 2.0)
@@ -230,12 +256,17 @@ class StudioCloudRepository(
             val msgRef = sessionRef.collection("messages").document()
             docPath = msgRef.path
 
-            val safeAttachments = attachments.take(10).map { it.toMap() }
+            val safeAttachments = attachments.take(10).map { meta ->
+                meta.copy(
+                    name = truncateUtf8Bytes(meta.name.ifBlank { "attachment" }, 240),
+                    mimeType = truncateUtf8Bytes(meta.mimeType.ifBlank { "application/octet-stream" }, 120)
+                ).toMap()
+            }
             val msgPayload = mapOf(
                 "userId" to uid,
                 "sessionId" to sessionId,
                 "role" to role,
-                "text" to text.take(64000),
+                "text" to truncateUtf8Bytes(text, 64000),
                 "modelUsed" to modelUsed.take(64),
                 "attachments" to safeAttachments,
                 "createdAt" to FieldValue.serverTimestamp()
@@ -268,12 +299,20 @@ class StudioCloudRepository(
             val sessionRef = db.collection("users").document(uid).collection("sessions").document(sessionId)
             docPath = sessionRef.path
             val messagesSnapshot = sessionRef.collection("messages").get().await()
-            val batch = db.batch()
-            for (msgDoc in messagesSnapshot.documents) {
-                batch.delete(msgDoc.reference)
+            val messageRefs = messagesSnapshot.documents.map { it.reference }
+            if (messageRefs.isEmpty()) {
+                sessionRef.delete().await()
+            } else {
+                val chunks = messageRefs.chunked(450)
+                chunks.forEachIndexed { index, chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { ref -> batch.delete(ref) }
+                    if (index == chunks.lastIndex) {
+                        batch.delete(sessionRef)
+                    }
+                    batch.commit().await()
+                }
             }
-            batch.delete(sessionRef)
-            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -317,16 +356,16 @@ class StudioCloudRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Active user mismatch" }
-            val safeTitle = title.trim().ifBlank { "Новый пресет" }.take(120)
+            val safeTitle = truncateUtf8Bytes(title.trim().ifBlank { "Новый пресет" }, 120)
 
             val docRef = db.collection("users").document(uid).collection("presets").document()
             docPath = docRef.path
             val payload = mapOf(
                 "userId" to uid,
                 "title" to safeTitle,
-                "description" to description.trim().take(400),
-                "systemInstruction" to systemInstruction.take(8000),
-                "starterPrompt" to starterPrompt.take(4000),
+                "description" to truncateUtf8Bytes(description.trim(), 400),
+                "systemInstruction" to truncateUtf8Bytes(systemInstruction, 8000),
+                "starterPrompt" to truncateUtf8Bytes(starterPrompt, 4000),
                 "modelName" to model.modelId,
                 "temperature" to temperature.coerceIn(0.0, 2.0),
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -358,6 +397,29 @@ class StudioCloudRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
+        }
+    }
+
+    companion object {
+        internal fun truncateUtf8Bytes(input: String, maxBytes: Int): String {
+            if (maxBytes <= 0 || input.isEmpty()) return ""
+            if (input.length * 4 <= maxBytes) return input
+            var byteCount = 0
+            var i = 0
+            while (i < input.length) {
+                val codePoint = input.codePointAt(i)
+                val charCount = Character.charCount(codePoint)
+                val cpBytes = when {
+                    codePoint <= 0x7F -> 1
+                    codePoint <= 0x7FF -> 2
+                    codePoint <= 0xFFFF -> 3
+                    else -> 4
+                }
+                if (byteCount + cpBytes > maxBytes) break
+                byteCount += cpBytes
+                i += charCount
+            }
+            return input.substring(0, i)
         }
     }
 }

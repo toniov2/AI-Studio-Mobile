@@ -1,12 +1,15 @@
 package com.example.data
 
+import com.example.model.FewShotExample
 import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
+import com.example.model.StudioImageStylePreset
 import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
+import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
 import java.util.Locale
 
@@ -33,7 +36,11 @@ data class CodeExportConfig(
     val imageResolution: StudioImageResolution,
     val enableGoogleSearch: Boolean,
     val enableUrlContext: Boolean,
-    val enableCodeExecution: Boolean
+    val enableCodeExecution: Boolean,
+    val enableFunctionCalling: Boolean = false,
+    val fewShotExamples: List<FewShotExample> = emptyList(),
+    val imageStylePreset: StudioImageStylePreset = StudioImageStylePreset.NONE,
+    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD
 )
 
 object CodeSnippetGenerator {
@@ -51,8 +58,18 @@ object CodeSnippetGenerator {
         }
     }
 
+    private fun effectiveImagePrompt(config: CodeExportConfig, prompt: String): String {
+        val suffix = config.imageStylePreset.promptSuffix
+        return if (suffix.isBlank()) prompt else "$prompt, $suffix"
+    }
+
+    private fun activeFewShots(config: CodeExportConfig): List<FewShotExample> =
+        config.fewShotExamples.filter { it.enabled && it.userText.isNotBlank() && it.modelText.isNotBlank() }
+
     private fun buildKotlinSnippet(config: CodeExportConfig, prompt: String): String {
-        val escapedPrompt = escapeString(prompt)
+        val escapedPrompt = escapeString(
+            if (config.runMode == StudioRunMode.IMAGE_GEN) effectiveImagePrompt(config, prompt) else prompt
+        )
         val escapedSys = escapeString(config.systemInstruction.trim())
         val tempStr = String.format(Locale.US, "%.2f", config.temperature)
         val topPStr = String.format(Locale.US, "%.2f", config.topP)
@@ -77,7 +94,7 @@ object CodeSnippetGenerator {
                 appendLine("    }")
                 appendLine(")")
                 appendLine()
-                appendLine("// Формат в студии: ${config.aspectRatio.label}, ${config.imageResolution.label}")
+                appendLine("// Формат в студии: ${config.aspectRatio.label}, ${config.imageResolution.label}, стиль: ${config.imageStylePreset.label}")
                 appendLine("val response = imageModel.generateContent(\"$escapedPrompt\")")
                 appendLine("val bitmap = response.candidates.firstOrNull()")
                 appendLine("    ?.content?.parts?.filterIsInstance<ImagePart>()")
@@ -86,28 +103,47 @@ object CodeSnippetGenerator {
         }
 
         val safeThinking = config.model.coerceThinkingLevel(config.thinkingLevel)
+        val fewShots = activeFewShots(config)
+        val useFunctions = config.enableFunctionCalling && config.runMode != StudioRunMode.STRUCTURED_JSON
         val toolsList = buildList {
             if (config.enableGoogleSearch) add("Tool.googleSearch()")
             if (config.enableUrlContext) add("Tool.urlContext()")
             if (config.enableCodeExecution) add("Tool.codeExecution()")
+            if (useFunctions) add("Tool.functionDeclarations(listOf(sampleFunction))")
         }
 
         return buildString {
             appendLine("import com.google.firebase.Firebase")
             appendLine("import com.google.firebase.ai.ai")
             appendLine("import com.google.firebase.ai.type.ThinkingLevel")
-            if (config.runMode == StudioRunMode.STRUCTURED_JSON) {
+            if (config.runMode == StudioRunMode.STRUCTURED_JSON || useFunctions) {
                 appendLine("import com.google.firebase.ai.type.Schema")
+            }
+            if (useFunctions) {
+                appendLine("import com.google.firebase.ai.type.FunctionDeclaration")
             }
             if (toolsList.isNotEmpty() && config.runMode != StudioRunMode.STRUCTURED_JSON) {
                 appendLine("import com.google.firebase.ai.type.Tool")
             }
-            if (escapedSys.isNotEmpty()) {
+            if (config.safetyPreset != StudioSafetyPreset.STANDARD) {
+                appendLine("import com.google.firebase.ai.type.HarmBlockThreshold")
+                appendLine("import com.google.firebase.ai.type.HarmCategory")
+                appendLine("import com.google.firebase.ai.type.SafetySetting")
+            }
+            if (escapedSys.isNotEmpty() || fewShots.isNotEmpty()) {
                 appendLine("import com.google.firebase.ai.type.content")
             }
             appendLine("import com.google.firebase.ai.type.generationConfig")
             appendLine("import com.google.firebase.ai.type.thinkingConfig")
             appendLine()
+            if (useFunctions) {
+                appendLine("val sampleFunction = FunctionDeclaration(")
+                appendLine("    name = \"calculate_math\",")
+                appendLine("    description = \"Вычисляет математическое выражение\",")
+                appendLine("    parameters = mapOf(\"expression\" to Schema.string(\"Формула для вычисления\"))")
+                appendLine(")")
+                appendLine()
+            }
             if (config.runMode == StudioRunMode.STRUCTURED_JSON) {
                 appendLine("val responseSchema = Schema.obj(")
                 appendLine("    properties = mapOf(")
@@ -148,6 +184,18 @@ object CodeSnippetGenerator {
             }
             appendLine("        }")
             append("    }")
+            if (config.safetyPreset != StudioSafetyPreset.STANDARD) {
+                val thresholdConst = when (config.safetyPreset) {
+                    StudioSafetyPreset.STANDARD -> "MEDIUM_AND_ABOVE"
+                    StudioSafetyPreset.RELAXED -> "ONLY_HIGH"
+                    StudioSafetyPreset.OFF -> "NONE"
+                }
+                appendLine(",")
+                appendLine("    safetySettings = listOf(")
+                append("        SafetySetting(HarmCategory.DANGEROUS_CONTENT, HarmBlockThreshold.$thresholdConst)")
+                appendLine()
+                append("    )")
+            }
             if (toolsList.isNotEmpty() && config.runMode != StudioRunMode.STRUCTURED_JSON) {
                 appendLine(",")
                 append("    tools = listOf(${toolsList.joinToString(", ")})")
@@ -160,7 +208,18 @@ object CodeSnippetGenerator {
             }
             appendLine(")")
             appendLine()
-            appendLine("model.generateContentStream(\"$escapedPrompt\").collect { chunk ->")
+            if (fewShots.isNotEmpty()) {
+                appendLine("val chat = model.startChat(history = listOf(")
+                fewShots.forEachIndexed { idx, ex ->
+                    appendLine("    content(\"user\") { text(\"${escapeString(ex.userText)}\") },")
+                    val comma = if (idx < fewShots.lastIndex) "," else ""
+                    appendLine("    content(\"model\") { text(\"${escapeString(ex.modelText)}\") }$comma")
+                }
+                appendLine("))")
+                appendLine("chat.sendMessageStream(\"$escapedPrompt\").collect { chunk ->")
+            } else {
+                appendLine("model.generateContentStream(\"$escapedPrompt\").collect { chunk ->")
+            }
             appendLine("    print(chunk.text.orEmpty())")
             appendLine("}")
         }.trimEnd()
@@ -172,10 +231,12 @@ object CodeSnippetGenerator {
         } else {
             config.model.modelId
         }
-        val escapedPrompt = escapeString(prompt)
+        val effectivePrompt = if (config.runMode == StudioRunMode.IMAGE_GEN) effectiveImagePrompt(config, prompt) else prompt
+        val escapedPrompt = escapeString(effectivePrompt)
         val escapedSys = escapeString(config.systemInstruction.trim())
         val tempStr = String.format(Locale.US, "%.2f", config.temperature)
         val topPStr = String.format(Locale.US, "%.2f", config.topP)
+        val fewShots = if (config.runMode != StudioRunMode.IMAGE_GEN) activeFewShots(config) else emptyList()
 
         return buildString {
             appendLine("from google import genai")
@@ -183,9 +244,19 @@ object CodeSnippetGenerator {
             appendLine()
             appendLine("client = genai.Client()")
             appendLine()
+            if (fewShots.isNotEmpty()) {
+                appendLine("contents = [")
+                fewShots.forEach { ex ->
+                    appendLine("    types.Content(role=\"user\", parts=[types.Part.from_text(text=\"${escapeString(ex.userText)}\")]),")
+                    appendLine("    types.Content(role=\"model\", parts=[types.Part.from_text(text=\"${escapeString(ex.modelText)}\")]),")
+                }
+                appendLine("    types.Content(role=\"user\", parts=[types.Part.from_text(text=\"$escapedPrompt\")]),")
+                appendLine("]")
+                appendLine()
+            }
             appendLine("response = client.models.generate_content_stream(")
             appendLine("    model=\"$modelId\",")
-            appendLine("    contents=\"$escapedPrompt\",")
+            appendLine(if (fewShots.isNotEmpty()) "    contents=contents," else "    contents=\"$escapedPrompt\",")
             appendLine("    config=types.GenerateContentConfig(")
             appendLine("        temperature=$tempStr,")
             appendLine("        top_p=$topPStr,")
@@ -207,6 +278,7 @@ object CodeSnippetGenerator {
                     if (config.enableGoogleSearch) add("{\"google_search\": {}}")
                     if (config.enableUrlContext) add("{\"url_context\": {}}")
                     if (config.enableCodeExecution) add("{\"code_execution\": {}}")
+                    if (config.enableFunctionCalling) add("types.Tool(function_declarations=[...])")
                 }
                 if (pyTools.isNotEmpty()) {
                     appendLine("        tools=[${pyTools.joinToString(", ")}],")
@@ -226,10 +298,12 @@ object CodeSnippetGenerator {
         } else {
             config.model.modelId
         }
-        val escapedPrompt = escapeString(prompt)
+        val effectivePrompt = if (config.runMode == StudioRunMode.IMAGE_GEN) effectiveImagePrompt(config, prompt) else prompt
+        val escapedPrompt = escapeString(effectivePrompt)
         val escapedSys = escapeString(config.systemInstruction.trim())
         val tempStr = String.format(Locale.US, "%.2f", config.temperature)
         val topPStr = String.format(Locale.US, "%.2f", config.topP)
+        val fewShots = if (config.runMode != StudioRunMode.IMAGE_GEN) activeFewShots(config) else emptyList()
 
         return buildString {
             appendLine("import { GoogleGenAI } from \"@google/genai\";")
@@ -238,7 +312,17 @@ object CodeSnippetGenerator {
             appendLine()
             appendLine("const response = await ai.models.generateContentStream({")
             appendLine("  model: \"$modelId\",")
-            appendLine("  contents: \"$escapedPrompt\",")
+            if (fewShots.isNotEmpty()) {
+                appendLine("  contents: [")
+                fewShots.forEach { ex ->
+                    appendLine("    { role: \"user\", parts: [{ text: \"${escapeString(ex.userText)}\" }] },")
+                    appendLine("    { role: \"model\", parts: [{ text: \"${escapeString(ex.modelText)}\" }] },")
+                }
+                appendLine("    { role: \"user\", parts: [{ text: \"$escapedPrompt\" }] },")
+                appendLine("  ],")
+            } else {
+                appendLine("  contents: \"$escapedPrompt\",")
+            }
             appendLine("  config: {")
             appendLine("    temperature: $tempStr,")
             appendLine("    topP: $topPStr,")
@@ -255,6 +339,7 @@ object CodeSnippetGenerator {
                     if (config.enableGoogleSearch) add("{ googleSearch: {} }")
                     if (config.enableUrlContext) add("{ urlContext: {} }")
                     if (config.enableCodeExecution) add("{ codeExecution: {} }")
+                    if (config.enableFunctionCalling) add("{ functionDeclarations: [] }")
                 }
                 if (jsTools.isNotEmpty()) {
                     appendLine("    tools: [${jsTools.joinToString(", ")}],")
@@ -275,10 +360,12 @@ object CodeSnippetGenerator {
         } else {
             config.model.modelId
         }
-        val escapedPrompt = escapeString(prompt)
+        val effectivePrompt = if (config.runMode == StudioRunMode.IMAGE_GEN) effectiveImagePrompt(config, prompt) else prompt
+        val escapedPrompt = escapeString(effectivePrompt)
         val escapedSys = escapeString(config.systemInstruction.trim())
         val tempStr = String.format(Locale.US, "%.2f", config.temperature)
         val topPStr = String.format(Locale.US, "%.2f", config.topP)
+        val fewShots = if (config.runMode != StudioRunMode.IMAGE_GEN) activeFewShots(config) else emptyList()
 
         return buildString {
             appendLine("curl -s \"https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=\$GEMINI_API_KEY\" \\")
@@ -292,12 +379,23 @@ object CodeSnippetGenerator {
                     if (config.enableGoogleSearch) add("{\"google_search\": {}}")
                     if (config.enableUrlContext) add("{\"url_context\": {}}")
                     if (config.enableCodeExecution) add("{\"code_execution\": {}}")
+                    if (config.enableFunctionCalling) add("{\"functionDeclarations\": []}")
                 }
                 if (curlTools.isNotEmpty()) {
                     appendLine("    \"tools\": [${curlTools.joinToString(", ")}],")
                 }
             }
-            appendLine("    \"contents\": [{\"parts\": [{\"text\": \"$escapedPrompt\"}]}],")
+            if (fewShots.isNotEmpty()) {
+                appendLine("    \"contents\": [")
+                fewShots.forEach { ex ->
+                    appendLine("      {\"role\": \"user\", \"parts\": [{\"text\": \"${escapeString(ex.userText)}\"}]},")
+                    appendLine("      {\"role\": \"model\", \"parts\": [{\"text\": \"${escapeString(ex.modelText)}\"}]},")
+                }
+                appendLine("      {\"role\": \"user\", \"parts\": [{\"text\": \"$escapedPrompt\"}]}")
+                appendLine("    ],")
+            } else {
+                appendLine("    \"contents\": [{\"parts\": [{\"text\": \"$escapedPrompt\"}]}],")
+            }
             appendLine("    \"generationConfig\": {")
             appendLine("      \"temperature\": $tempStr,")
             appendLine("      \"topP\": $topPStr,")

@@ -18,11 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,17 +69,21 @@ fun StudioSidebar(
     sessionsState: CloudUiState<List<ChatSession>>,
     presetsState: CloudUiState<List<PromptPreset>>,
     activeSessionId: String?,
+    pinnedSessionIds: Set<String> = emptySet(),
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onNewChat: () -> Unit,
     onSelectSession: (ChatSession) -> Unit,
     onRenameSession: (ChatSession) -> Unit,
+    onTogglePinSession: (ChatSession) -> Unit = {},
+    onDuplicateSession: (ChatSession) -> Unit = {},
     onDeleteSession: (ChatSession) -> Unit,
     onSelectPreset: (PromptPreset) -> Unit,
     onDeletePreset: (PromptPreset) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showPinnedOnly by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -109,7 +120,10 @@ fun StudioSidebar(
                     style = MaterialTheme.typography.titleLarge
                 )
             }
-            IconButton(onClick = onNewChat) {
+            IconButton(
+                onClick = onNewChat,
+                modifier = Modifier.testTag("new_chat_sidebar_button")
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.AddComment,
                     contentDescription = stringResource(R.string.new_chat)
@@ -156,8 +170,40 @@ fun StudioSidebar(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("sidebar_search_input")
             )
+
+            val allSessions = (sessionsState as? CloudUiState.Success)?.data.orEmpty()
+            val pinnedCount = remember(allSessions, pinnedSessionIds) {
+                allSessions.count { it.id in pinnedSessionIds }
+            }
+            if (pinnedCount > 0 || showPinnedOnly) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !showPinnedOnly,
+                        onClick = { showPinnedOnly = false },
+                        label = { Text("Все (${allSessions.size})") }
+                    )
+                    FilterChip(
+                        selected = showPinnedOnly,
+                        onClick = { showPinnedOnly = true },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("Избранные ($pinnedCount)") }
+                    )
+                }
+            }
 
             when (sessionsState) {
                 is CloudUiState.Loading -> {
@@ -174,10 +220,14 @@ fun StudioSidebar(
                     )
                 }
                 is CloudUiState.Success -> {
-                    val filtered = remember(sessionsState.data, searchQuery) {
+                    val filtered = remember(sessionsState.data, searchQuery, pinnedSessionIds, showPinnedOnly) {
                         val q = searchQuery.trim().lowercase()
-                        if (q.isEmpty()) sessionsState.data
-                        else sessionsState.data.filter { it.title.lowercase().contains(q) }
+                        sessionsState.data
+                            .filter { session ->
+                                (!showPinnedOnly || session.id in pinnedSessionIds) &&
+                                    (q.isEmpty() || session.title.lowercase().contains(q))
+                            }
+                            .sortedByDescending { it.id in pinnedSessionIds }
                     }
                     if (filtered.isEmpty()) {
                         Box(
@@ -187,7 +237,11 @@ fun StudioSidebar(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "История чатов пуста.\nНачните новый диалог с Gemini.",
+                                text = if (showPinnedOnly) {
+                                    "Нет закрепленных чатов.\nЗакрепите чат через меню ⋮."
+                                } else {
+                                    "История чатов пуста.\nНачните новый диалог с Gemini."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -204,7 +258,10 @@ fun StudioSidebar(
                                 SessionRowItem(
                                     session = session,
                                     selected = session.id == activeSessionId,
+                                    isPinned = session.id in pinnedSessionIds,
                                     onClick = { onSelectSession(session) },
+                                    onTogglePin = { onTogglePinSession(session) },
+                                    onDuplicate = { onDuplicateSession(session) },
                                     onRename = { onRenameSession(session) },
                                     onDelete = { onDeleteSession(session) }
                                 )
@@ -302,7 +359,10 @@ fun StudioSidebar(
 private fun SessionRowItem(
     session: ChatSession,
     selected: Boolean,
+    isPinned: Boolean,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onDuplicate: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -322,6 +382,16 @@ private fun SessionRowItem(
                 .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (isPinned) {
+                Icon(
+                    imageVector = Icons.Outlined.Star,
+                    contentDescription = "Закрепленный чат",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(16.dp)
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = session.title,
@@ -340,7 +410,9 @@ private fun SessionRowItem(
             Box {
                 IconButton(
                     onClick = { menuOpen = true },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("session_menu_${session.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.MoreVert,
@@ -349,6 +421,27 @@ private fun SessionRowItem(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (isPinned) "Открепить" else "Закрепить") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (isPinned) Icons.Outlined.StarBorder else Icons.Outlined.PushPin,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onTogglePin()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Дублировать") },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onDuplicate()
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Переименовать") },
                         leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
@@ -414,7 +507,10 @@ private fun PresetCardItem(
                 )
             }
             if (!isBuiltIn) {
-                IconButton(onClick = onDelete) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("delete_preset_${preset.id}")
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "Удалить пресет",

@@ -4,6 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +61,7 @@ import com.example.ui.AuthScreen
 import com.example.ui.StudioViewModel
 import com.example.ui.StudioWorkspaceScreen
 import com.example.ui.theme.AIStudioTheme
+import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -79,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
             AIStudioTheme(themeMode = themeMode) {
                 AppContent(
+                    themeRepo = themeRepo,
                     themeMode = themeMode,
                     onChangeThemeMode = { mode ->
                         scope.launch { themeRepo.setThemeMode(mode) }
@@ -91,6 +99,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent(
+    themeRepo: ThemePreferencesRepository,
     themeMode: ThemeMode,
     onChangeThemeMode: (ThemeMode) -> Unit
 ) {
@@ -122,35 +131,46 @@ fun AppContent(
     }
     val user = currentUser
 
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
-    } else {
-        val uid = user.uid
-        key(uid) {
-            val studioViewModel: StudioViewModel = viewModel(
-                key = uid,
-                factory = viewModelFactory {
-                    initializer {
-                        val app = checkNotNull(this[APPLICATION_KEY]) {
-                            "APPLICATION_KEY missing from CreationExtras"
+    AnimatedContent(
+        targetState = user?.uid,
+        transitionSpec = {
+            (fadeIn() + scaleIn(
+                initialScale = 0.96f,
+                animationSpec = StudioMotion.expressiveSpatialSpring()
+            )) togetherWith (fadeOut() + scaleOut(targetScale = 1.02f))
+        },
+        label = "authToWorkspaceTransition"
+    ) { uid ->
+        if (uid == null || user == null) {
+            AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
+        } else {
+            key(uid) {
+                val studioViewModel: StudioViewModel = viewModel(
+                    key = uid,
+                    factory = viewModelFactory {
+                        initializer {
+                            val app = checkNotNull(this[APPLICATION_KEY]) {
+                                "APPLICATION_KEY missing from CreationExtras"
+                            }
+                            val databaseId = app.getString(R.string.firestore_database_id)
+                            val firestore = FirebaseFirestore.getInstance(databaseId)
+                            StudioViewModel(
+                                appContext = app.applicationContext,
+                                cloudRepository = StudioCloudRepository(firestore),
+                                geminiRepository = GeminiStudioRepository(),
+                                prefsRepository = themeRepo,
+                                currentUserId = uid
+                            )
                         }
-                        val databaseId = app.getString(R.string.firestore_database_id)
-                        val firestore = FirebaseFirestore.getInstance(databaseId)
-                        StudioViewModel(
-                            appContext = app.applicationContext,
-                            cloudRepository = StudioCloudRepository(firestore),
-                            geminiRepository = GeminiStudioRepository(),
-                            currentUserId = uid
-                        )
                     }
-                }
-            )
-            StudioWorkspaceScreen(
-                viewModel = studioViewModel,
-                currentUser = user,
-                themeMode = themeMode,
-                onChangeThemeMode = onChangeThemeMode
-            )
+                )
+                StudioWorkspaceScreen(
+                    viewModel = studioViewModel,
+                    currentUser = user,
+                    themeMode = themeMode,
+                    onChangeThemeMode = onChangeThemeMode
+                )
+            }
         }
     }
 }

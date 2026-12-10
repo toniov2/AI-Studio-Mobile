@@ -73,3 +73,10 @@ val DarkError = Color(0xFFFFB4AB)
 val DarkOnError = Color(0xFF690005)
 val DarkErrorContainer = Color(0xFF93000A)
 val DarkOnErrorContainer = Color(0xFFFFDAD6)
+
+// Google AI Studio / Gemini Aurora Accents
+val GeminiSapphire = Color(0xFF4285F4)
+val GeminiCyan = Color(0xFF78D9EC)
+val GeminiIris = Color(0xFF9B72CB)
+val GeminiEmerald = Color(0xFF34A853)
+

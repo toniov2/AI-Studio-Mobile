@@ -32,6 +32,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -49,6 +50,8 @@ private const val EXPECTED_DEBUG_SHA1 = "7D:D1:B7:FF:76:59:6F:39:2E:A7:C4:AC:82:
 data class AuthDiagnosticInfo(
     val packageName: String,
     val appSha1: String,
+    val appSha256: String,
+    val expectedSha1: String,
     val sha1MatchesDebugKeystore: Boolean,
     val webClientId: String?,
     val firebaseProjectId: String?,
@@ -82,7 +85,7 @@ private fun resolveWebClientId(context: Context): String? {
 }
 
 fun collectAuthDiagnostics(context: Context): AuthDiagnosticInfo {
-    val sha1 = readAppSigningSha1(context)
+    val (sha1, sha256) = readAppSigningFingerprints(context)
     val webClientId = resolveWebClientId(context)
     val projectId = try {
         FirebaseApp.getApps(context).firstOrNull()?.options?.projectId
@@ -108,6 +111,8 @@ fun collectAuthDiagnostics(context: Context): AuthDiagnosticInfo {
     return AuthDiagnosticInfo(
         packageName = context.packageName,
         appSha1 = sha1 ?: "Не удалось прочитать",
+        appSha256 = sha256 ?: "Не удалось прочитать",
+        expectedSha1 = EXPECTED_DEBUG_SHA1,
         sha1MatchesDebugKeystore = sha1.equals(EXPECTED_DEBUG_SHA1, ignoreCase = true),
         webClientId = webClientId,
         firebaseProjectId = projectId,
@@ -118,7 +123,7 @@ fun collectAuthDiagnostics(context: Context): AuthDiagnosticInfo {
 }
 
 @Suppress("DEPRECATION")
-private fun readAppSigningSha1(context: Context): String? {
+private fun readAppSigningFingerprints(context: Context): Pair<String?, String?> {
     return try {
         val pm = context.packageManager
         val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -130,11 +135,14 @@ private fun readAppSigningSha1(context: Context): String? {
         } else {
             pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
         }
-        val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return null
-        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
-        digest.joinToString(":") { byte -> "%02X".format(byte) }
+        val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return null to null
+        val sha1 = MessageDigest.getInstance("SHA-1").digest(certBytes)
+            .joinToString(":") { byte -> "%02X".format(byte) }
+        val sha256 = MessageDigest.getInstance("SHA-256").digest(certBytes)
+            .joinToString(":") { byte -> "%02X".format(byte) }
+        sha1 to sha256
     } catch (_: Throwable) {
-        null
+        null to null
     }
 }
 
@@ -144,21 +152,21 @@ fun attemptAutoSignIn(
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit
-) {
+): Job? {
     try {
         if (Firebase.auth.currentUser != null) {
             onAuthSuccess()
-            return
+            return null
         }
     } catch (_: Throwable) {
         onUnauthenticated()
-        return
+        return null
     }
 
     val clientId = resolveWebClientId(context)
     if (clientId == null) {
         onUnauthenticated()
-        return
+        return null
     }
 
     val request = try {
@@ -174,13 +182,13 @@ fun attemptAutoSignIn(
             .build()
     } catch (_: Throwable) {
         onUnauthenticated()
-        return
+        return null
     }
 
     val hostContext = context.findActivity() ?: context
-    scope.launch {
+    return scope.launch {
         try {
-            val response = withTimeout(4_500L) {
+            val response = withTimeout(2_500L) {
                 credentialManager.getCredential(hostContext, request)
             }
             val signedIn = completeFirebaseSignIn(response.credential)

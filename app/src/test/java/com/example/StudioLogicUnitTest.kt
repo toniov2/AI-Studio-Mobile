@@ -3,17 +3,26 @@ package com.example
 import com.example.data.CodeLanguage
 import com.example.data.CodeSnippetGenerator
 import com.example.data.GeminiStudioRepository
+import com.example.data.MathExpressionEvaluator
+import com.example.data.StudioCloudRepository
+import com.example.data.StudioUserPreferences
+import com.example.media.StudioTtsController
 import com.example.model.AttachmentKind
+import com.example.model.ChatMessage
+import com.example.model.FewShotExample
 import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
+import com.example.model.PromptVariableUtils
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
+import com.example.model.StudioImageStylePreset
 import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
 import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
 import com.example.ui.MarkdownBlock
+import com.example.ui.PreviewArtifactExtractor
 import com.example.ui.StudioWorkspaceConfig
 import com.example.ui.parseMarkdownBlocks
 import org.junit.Assert.assertEquals
@@ -84,6 +93,7 @@ class StudioLogicUnitTest {
             enableGoogleSearch = true,
             enableUrlContext = true,
             enableCodeExecution = true,
+            enableFunctionCalling = true,
             safetyPreset = StudioSafetyPreset.RELAXED
         )
         val params = config.toInferenceParams()
@@ -92,11 +102,18 @@ class StudioLogicUnitTest {
         assertTrue(params.enableGoogleSearch)
         assertTrue(params.enableUrlContext)
         assertTrue(params.enableCodeExecution)
+        assertTrue(params.enableFunctionCalling)
         assertEquals(4, params.safetyPreset.toSafetySettings().size)
     }
 
     @Test
     fun `code export generates valid snippets across kotlin python js and curl`() {
+        val prefs = StudioUserPreferences(
+            fewShotExamples = listOf(
+                FewShotExample(userText = "Ping", modelText = "Pong", enabled = true),
+                FewShotExample(userText = "Disabled", modelText = "Skip", enabled = false)
+            )
+        )
         val chatConfig = StudioWorkspaceConfig(
             model = StudioModelOption.GEMINI_4_HYDROGEN,
             thinkingLevel = StudioThinkingLevel.HIGH,
@@ -109,19 +126,25 @@ class StudioLogicUnitTest {
             runMode = StudioRunMode.CHAT,
             enableGoogleSearch = true,
             enableUrlContext = true,
-            enableCodeExecution = true
-        ).toCodeExportConfig()
+            enableCodeExecution = true,
+            enableFunctionCalling = true,
+            safetyPreset = StudioSafetyPreset.RELAXED
+        ).toCodeExportConfig(prefs)
 
         val kotlinCode = CodeSnippetGenerator.generate(CodeLanguage.KOTLIN, chatConfig, "Hello")
         assertTrue(kotlinCode.contains("Tool.googleSearch()"))
         assertTrue(kotlinCode.contains("Tool.urlContext()"))
         assertTrue(kotlinCode.contains("Tool.codeExecution()"))
+        assertTrue(kotlinCode.contains("Tool.functionDeclarations"))
+        assertTrue(kotlinCode.contains("Ping"))
+        assertFalse(kotlinCode.contains("Disabled"))
         assertTrue(kotlinCode.contains("includeThoughts = true"))
         assertTrue(kotlinCode.contains("stopSequences = listOf(\"DONE\")"))
 
         val pythonCode = CodeSnippetGenerator.generate(CodeLanguage.PYTHON, chatConfig, "Hello")
         assertTrue(pythonCode.contains("google_search"))
         assertTrue(pythonCode.contains("code_execution"))
+        assertTrue(pythonCode.contains("function_declarations"))
         assertTrue(pythonCode.contains("include_thoughts=True"))
 
         val jsCode = CodeSnippetGenerator.generate(CodeLanguage.JAVASCRIPT, chatConfig, "Hello")
@@ -134,7 +157,7 @@ class StudioLogicUnitTest {
     }
 
     @Test
-    fun `code export handles structured json and 4k image generation modes`() {
+    fun `code export handles structured json and 4k image generation modes with style`() {
         val jsonConfig = StudioWorkspaceConfig(
             runMode = StudioRunMode.STRUCTURED_JSON,
             schemaFields = listOf(
@@ -150,19 +173,24 @@ class StudioLogicUnitTest {
             runMode = StudioRunMode.IMAGE_GEN,
             imageModel = StudioImageModelOption.NANO_BANANA_PRO,
             aspectRatio = StudioAspectRatio.LANDSCAPE_16_9,
-            imageResolution = StudioImageResolution.RES_4K
+            imageResolution = StudioImageResolution.RES_4K,
+            imageStylePreset = StudioImageStylePreset.CINEMATIC
         ).toCodeExportConfig()
         val imgKotlin = CodeSnippetGenerator.generate(CodeLanguage.KOTLIN, imageConfig, "Sunset")
         assertTrue(imgKotlin.contains("gemini-3-pro-image"))
         assertTrue(imgKotlin.contains("ImageSize.SIZE_4K"))
+        assertTrue(imgKotlin.contains("cinematic film still"))
         assertFalse(imgKotlin.contains("Tool.googleSearch()"))
     }
 
     @Test
-    fun `markdown parser extracts prose table quote divider and code fence`() {
+    fun `markdown parser extracts prose nested plus lists table quote divider and code fence`() {
         val sample = """
             # Заголовок
             Текст с [ссылкой](https://ai.google.dev) и `кодом`.
+
+            + Первый пункт
+              - Вложенный пункт
 
             | Модель | Скорость |
             | --- | --- |
@@ -178,11 +206,42 @@ class StudioLogicUnitTest {
         """.trimIndent()
 
         val blocks = parseMarkdownBlocks(sample)
-        assertTrue(blocks.any { it is MarkdownBlock.Prose })
+        val proseText = blocks.filterIsInstance<MarkdownBlock.Prose>().joinToString("\n") { it.text }
+        assertTrue(proseText.contains("+ Первый пункт"))
+        assertTrue(proseText.contains("  - Вложенный пункт"))
         assertTrue(blocks.any { it is MarkdownBlock.Table && it.headers == listOf("Модель", "Скорость") })
         assertTrue(blocks.any { it is MarkdownBlock.Quote && it.text == "Цитата" })
         assertTrue(blocks.any { it === MarkdownBlock.Divider })
         assertTrue(blocks.any { it is MarkdownBlock.Code && it.language == "kotlin" && it.code == "val x = 42" })
+    }
+
+    @Test
+    fun `math expression evaluator handles precedence functions constants and errors`() {
+        assertEquals(14.0, MathExpressionEvaluator.evaluate("2 + 3 * 4").getOrThrow(), 1e-9)
+        assertEquals(20.0, MathExpressionEvaluator.evaluate("(2 + 3) * 4").getOrThrow(), 1e-9)
+        assertEquals(5.0, MathExpressionEvaluator.evaluate("sqrt(3^2 + 4^2)").getOrThrow(), 1e-9)
+        assertEquals(-7.5, MathExpressionEvaluator.evaluate("-3 * 2.5").getOrThrow(), 1e-9)
+        assertEquals(1.0, MathExpressionEvaluator.evaluate("cos(0)").getOrThrow(), 1e-9)
+        assertEquals(Math.PI, MathExpressionEvaluator.evaluate("pi").getOrThrow(), 1e-9)
+
+        val divZero = MathExpressionEvaluator.evaluate("10 / 0")
+        assertTrue(divZero.isFailure)
+        val emptyExpr = MathExpressionEvaluator.evaluate("   ")
+        assertTrue(emptyExpr.isFailure)
+    }
+
+    @Test
+    fun `prompt variable utils extract unique vars and substitute values`() {
+        val prompt = "Переведи {{text}} на {{lang}} для {{text}} и оставь {{unknown}}"
+        val sys = "Стиль: {{ tone }}"
+        val vars = PromptVariableUtils.extractVariables(prompt, sys)
+        assertEquals(listOf("text", "lang", "unknown", "tone"), vars)
+
+        val substituted = PromptVariableUtils.substituteVariables(
+            prompt,
+            mapOf("text" to "Hello", "lang" to "русский", "tone" to "дружелюбный")
+        )
+        assertEquals("Переведи Hello на русский для Hello и оставь {{unknown}}", substituted)
     }
 
     @Test
@@ -191,7 +250,92 @@ class StudioLogicUnitTest {
         assertTrue(repo.formatReadableAiError(RuntimeException("App Check token invalid")).contains("App Check"))
         assertTrue(repo.formatReadableAiError(RuntimeException("403 forbidden")).contains("Ошибка доступа"))
         assertTrue(repo.formatReadableAiError(RuntimeException("HTTP 429 quota exceeded")).contains("лимит", ignoreCase = true))
+        assertTrue(repo.formatReadableAiError(RuntimeException("503 service unavailable")).contains("503"))
+        assertTrue(repo.formatReadableAiError(RuntimeException("504 deadline exceeded")).contains("ожидания", ignoreCase = true))
         assertEquals(AttachmentKind.IMAGE, AttachmentKind.fromName("IMAGE"))
         assertEquals(AttachmentKind.DOCUMENT, AttachmentKind.fromName("UNKNOWN"))
+    }
+
+    @Test
+    fun `utf8 byte truncation keeps valid surrogate pairs and obeys byte limits`() {
+        val cyrillic = "Привет".repeat(20) // 120 chars = 240 UTF-8 bytes
+        val truncatedCyrillic = StudioCloudRepository.truncateUtf8Bytes(cyrillic, 15)
+        assertTrue(truncatedCyrillic.toByteArray(Charsets.UTF_8).size <= 15)
+        assertEquals(14, truncatedCyrillic.toByteArray(Charsets.UTF_8).size)
+
+        val emojis = "🚀✨🎉🔥" // 4 bytes per emoji
+        val truncatedEmoji = StudioCloudRepository.truncateUtf8Bytes(emojis, 6)
+        assertEquals("🚀", truncatedEmoji)
+        assertEquals(4, truncatedEmoji.toByteArray(Charsets.UTF_8).size)
+
+        assertEquals("abc", StudioCloudRepository.truncateUtf8Bytes("abc", 10))
+        assertEquals("", StudioCloudRepository.truncateUtf8Bytes("abc", 0))
+    }
+
+    @Test
+    fun `tts cleaner strips markdown urls dividers and code fences cleanly`() {
+        val raw = """
+            ### План действий
+            1. Проверь [документацию Gemini](https://ai.google.dev/docs) и https://example.com/test?a=1
+            ---
+            - **Важно:** *обратите внимание* на `countTokens`
+            ```kotlin
+            println("skip")
+            ```
+        """.trimIndent()
+        val cleaned = StudioTtsController.cleanMarkdownForSpeech(raw)
+        assertFalse(cleaned.contains("https://"))
+        assertFalse(cleaned.contains("---"))
+        assertFalse(cleaned.contains("**"))
+        assertFalse(cleaned.contains("println"))
+        assertTrue(cleaned.contains("План действий"))
+        assertTrue(cleaned.contains("документацию Gemini"))
+        assertTrue(cleaned.contains("countTokens"))
+        assertTrue(cleaned.contains("Блок кода опущен."))
+    }
+
+    @Test
+    fun `markdown parser supports compact blockquotes without space`() {
+        val blocks = parseMarkdownBlocks(">Компактная цитата\n>Вторая строка")
+        assertEquals(1, blocks.size)
+        val quote = blocks.first() as MarkdownBlock.Quote
+        assertEquals("Компактная цитата\nВторая строка", quote.text)
+    }
+
+    @Test
+    fun `preview extractor recognizes html svg and combines css and js blocks`() {
+        assertTrue(PreviewArtifactExtractor.isPreviewableLanguage("HTML"))
+        assertTrue(PreviewArtifactExtractor.isPreviewableLanguage("svg"))
+        assertFalse(PreviewArtifactExtractor.isPreviewableLanguage("kotlin"))
+
+        val svgArtifact = PreviewArtifactExtractor.buildPreviewDocument("svg", "<svg><circle r=\"10\"/></svg>")
+        assertTrue(svgArtifact.htmlDocument.contains("<!DOCTYPE html>"))
+        assertTrue(svgArtifact.htmlDocument.contains("<circle r=\"10\"/>"))
+
+        val messages = listOf(
+            ChatMessage(id = "u1", role = "user", text = "Сделай карточку"),
+            ChatMessage(
+                id = "m1",
+                role = "model",
+                text = """
+                    Готово:
+                    ```html
+                    <div class="card">AI Studio</div>
+                    ```
+                    ```css
+                    .card { color: cyan; }
+                    ```
+                    ```js
+                    console.log("ready");
+                    ```
+                """.trimIndent()
+            )
+        )
+        val extracted = PreviewArtifactExtractor.extractLatestFromMessages(messages)
+        assertTrue(extracted != null)
+        assertEquals("html", extracted!!.language)
+        assertTrue(extracted.htmlDocument.contains("<div class=\"card\">AI Studio</div>"))
+        assertTrue(extracted.htmlDocument.contains(".card { color: cyan; }"))
+        assertTrue(extracted.htmlDocument.contains("console.log(\"ready\");"))
     }
 }

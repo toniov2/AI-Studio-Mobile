@@ -64,10 +64,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import android.text.format.Formatter
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.ViewCompact
+import androidx.compose.ui.platform.LocalContext
 import com.example.R
+import com.example.data.StudioUserPreferences
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
+import com.example.model.StudioImageStylePreset
 import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
 import com.example.model.StudioSafetyPreset
@@ -83,11 +93,17 @@ private val MAX_TOKEN_PRESETS = listOf(1024, 2048, 4096, 8192)
 fun RunSettingsSheet(
     config: StudioWorkspaceConfig,
     themeMode: ThemeMode,
+    fewShotCount: Int = 0,
+    customFunctionsCount: Int = 0,
+    onOpenFewShotSheet: () -> Unit = {},
+    onOpenFunctionsSheet: () -> Unit = {},
     onSelectRunMode: (StudioRunMode) -> Unit,
     onSelectCompareModel: (StudioModelOption) -> Unit,
     onSelectImageModel: (StudioImageModelOption) -> Unit,
     onSelectAspectRatio: (StudioAspectRatio) -> Unit,
     onSelectImageResolution: (StudioImageResolution) -> Unit,
+    onSelectImageStyle: (StudioImageStylePreset) -> Unit = {},
+    onChangeImageNegativeHint: (String) -> Unit = {},
     onOpenSchemaBuilder: () -> Unit,
     onSelectModel: (StudioModelOption) -> Unit,
     onSelectThinking: (StudioThinkingLevel) -> Unit,
@@ -95,6 +111,7 @@ fun RunSettingsSheet(
     onToggleGoogleSearch: (Boolean) -> Unit,
     onToggleUrlContext: (Boolean) -> Unit,
     onToggleCodeExecution: (Boolean) -> Unit,
+    onToggleFunctionCalling: (Boolean) -> Unit = {},
     onChangeTemperature: (Double) -> Unit,
     onChangeTopP: (Double) -> Unit,
     onChangeMaxOutputTokens: (Int) -> Unit,
@@ -116,11 +133,17 @@ fun RunSettingsSheet(
             config = config,
             themeMode = themeMode,
             isDockedInspector = false,
+            fewShotCount = fewShotCount,
+            customFunctionsCount = customFunctionsCount,
+            onOpenFewShotSheet = onOpenFewShotSheet,
+            onOpenFunctionsSheet = onOpenFunctionsSheet,
             onSelectRunMode = onSelectRunMode,
             onSelectCompareModel = onSelectCompareModel,
             onSelectImageModel = onSelectImageModel,
             onSelectAspectRatio = onSelectAspectRatio,
             onSelectImageResolution = onSelectImageResolution,
+            onSelectImageStyle = onSelectImageStyle,
+            onChangeImageNegativeHint = onChangeImageNegativeHint,
             onOpenSchemaBuilder = onOpenSchemaBuilder,
             onSelectModel = onSelectModel,
             onSelectThinking = onSelectThinking,
@@ -128,6 +151,7 @@ fun RunSettingsSheet(
             onToggleGoogleSearch = onToggleGoogleSearch,
             onToggleUrlContext = onToggleUrlContext,
             onToggleCodeExecution = onToggleCodeExecution,
+            onToggleFunctionCalling = onToggleFunctionCalling,
             onChangeTemperature = onChangeTemperature,
             onChangeTopP = onChangeTopP,
             onChangeMaxOutputTokens = onChangeMaxOutputTokens,
@@ -150,11 +174,17 @@ fun RunSettingsPanelContent(
     config: StudioWorkspaceConfig,
     themeMode: ThemeMode,
     isDockedInspector: Boolean,
+    fewShotCount: Int = 0,
+    customFunctionsCount: Int = 0,
+    onOpenFewShotSheet: () -> Unit = {},
+    onOpenFunctionsSheet: () -> Unit = {},
     onSelectRunMode: (StudioRunMode) -> Unit,
     onSelectCompareModel: (StudioModelOption) -> Unit,
     onSelectImageModel: (StudioImageModelOption) -> Unit,
     onSelectAspectRatio: (StudioAspectRatio) -> Unit,
     onSelectImageResolution: (StudioImageResolution) -> Unit,
+    onSelectImageStyle: (StudioImageStylePreset) -> Unit = {},
+    onChangeImageNegativeHint: (String) -> Unit = {},
     onOpenSchemaBuilder: () -> Unit,
     onSelectModel: (StudioModelOption) -> Unit,
     onSelectThinking: (StudioThinkingLevel) -> Unit,
@@ -162,6 +192,7 @@ fun RunSettingsPanelContent(
     onToggleGoogleSearch: (Boolean) -> Unit,
     onToggleUrlContext: (Boolean) -> Unit,
     onToggleCodeExecution: (Boolean) -> Unit,
+    onToggleFunctionCalling: (Boolean) -> Unit = {},
     onChangeTemperature: (Double) -> Unit,
     onChangeTopP: (Double) -> Unit,
     onChangeMaxOutputTokens: (Int) -> Unit,
@@ -311,6 +342,32 @@ fun RunSettingsPanelContent(
                         )
                     }
                 }
+                Text(
+                    text = "Художественный стиль",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StudioImageStylePreset.entries.forEach { style ->
+                        FilterChip(
+                            selected = config.imageStylePreset == style,
+                            onClick = { onSelectImageStyle(style) },
+                            label = { Text(style.label) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = config.imageNegativeHint,
+                    onValueChange = onChangeImageNegativeHint,
+                    label = { Text("Исключить из кадра (Negative prompt)") },
+                    placeholder = { Text("Например: без текста, водяных знаков, размытия") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
@@ -353,11 +410,33 @@ fun RunSettingsPanelContent(
                 enabled = config.runMode == StudioRunMode.CHAT || config.runMode == StudioRunMode.COMPARE,
                 onCheckedChange = onToggleCodeExecution
             )
+            ToolToggleRow(
+                icon = Icons.Outlined.Functions,
+                title = "Function Calling (Живые функции)",
+                subtitle = "Дата/время, калькулятор, UUID, поиск по чату и свои API (${customFunctionsCount} польз.)",
+                checked = config.enableFunctionCalling,
+                enabled = config.runMode == StudioRunMode.CHAT || config.runMode == StudioRunMode.COMPARE,
+                onCheckedChange = onToggleFunctionCalling
+            )
+            OutlinedButton(
+                onClick = onOpenFunctionsSheet,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_functions_sheet_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Functions,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Настроить функции и инструменты")
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        // System Instructions
+        // System Instructions & Few-Shot
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = stringResource(R.string.system_instructions),
@@ -380,6 +459,20 @@ fun RunSettingsPanelContent(
                     .fillMaxWidth()
                     .testTag("system_instructions_input")
             )
+            OutlinedButton(
+                onClick = onOpenFewShotSheet,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_few_shot_sheet_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.School,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Few-Shot примеры ($fewShotCount активн.)")
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -823,19 +916,35 @@ fun RenameSessionDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountProfileDialog(
     user: FirebaseUser?,
     themeMode: ThemeMode,
+    userPreferences: StudioUserPreferences = StudioUserPreferences(),
+    totalSessionsCount: Int = 0,
+    activeMessagesCount: Int = 0,
+    mediaCacheSizeBytes: Long = 0L,
     onChangeThemeMode: (ThemeMode) -> Unit,
+    onChangeTtsSpeed: (Float) -> Unit = {},
+    onToggleAutoSpeak: (Boolean) -> Unit = {},
+    onToggleHaptics: (Boolean) -> Unit = {},
+    onToggleCompactDensity: (Boolean) -> Unit = {},
+    onClearMediaCache: () -> Unit = {},
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val ttsPresets = listOf(0.8f to "0.8×", 1.0f to "1.0×", 1.25f to "1.25×", 1.5f to "1.5×")
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Профиль Google") },
+        title = { Text("Профиль и Настройки студии") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -879,13 +988,30 @@ fun AccountProfileDialog(
                     }
                 }
 
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Чатов в облаке: $totalSessionsCount • В этом чате: $activeMessagesCount • Кеш: ${Formatter.formatShortFileSize(context, mediaCacheSizeBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Text(
                     text = "Тема приложения",
                     style = MaterialTheme.typography.labelLarge
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = themeMode == mode,
@@ -893,6 +1019,63 @@ fun AccountProfileDialog(
                             label = { Text(mode.label, style = MaterialTheme.typography.bodySmall) }
                         )
                     }
+                }
+
+                Text(
+                    text = "Скорость озвучки (TTS)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ttsPresets.forEach { (speedVal, label) ->
+                        FilterChip(
+                            selected = kotlin.math.abs(userPreferences.ttsSpeed - speedVal) < 0.08f,
+                            onClick = { onChangeTtsSpeed(speedVal) },
+                            label = { Text(label, style = MaterialTheme.typography.bodySmall) }
+                        )
+                    }
+                }
+
+                ToolToggleRow(
+                    icon = Icons.Outlined.Speed,
+                    title = "Авто-озвучка ответов",
+                    subtitle = "Автоматически зачитывать новые ответы AI",
+                    checked = userPreferences.autoSpeakReplies,
+                    enabled = true,
+                    onCheckedChange = onToggleAutoSpeak
+                )
+                ToolToggleRow(
+                    icon = Icons.Outlined.Vibration,
+                    title = "Тактильный отклик",
+                    subtitle = "Легкая вибрация при отправке и действиях",
+                    checked = userPreferences.hapticsEnabled,
+                    enabled = true,
+                    onCheckedChange = onToggleHaptics
+                )
+                ToolToggleRow(
+                    icon = Icons.Outlined.ViewCompact,
+                    title = "Компактный режим ленты",
+                    subtitle = "Больше текста на экране за счет меньших отступов",
+                    checked = userPreferences.compactDensity,
+                    enabled = true,
+                    onCheckedChange = onToggleCompactDensity
+                )
+
+                OutlinedButton(
+                    onClick = onClearMediaCache,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("clear_media_cache_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CleaningServices,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Очистить локальный кеш медиа")
                 }
             }
         },

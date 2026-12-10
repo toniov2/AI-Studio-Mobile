@@ -3,6 +3,8 @@ package com.example.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -11,6 +13,7 @@ import com.example.model.AttachmentKind
 import com.example.model.PendingAttachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -48,10 +51,11 @@ object AttachmentLoader {
                 buffer.toByteArray()
             } ?: throw IllegalStateException("Не удалось прочитать выбранный файл.")
 
+            val normalizedMime = normalizeMimeType(kind, detectedMime, name)
             val (finalBytes, finalMime) = if (kind == AttachmentKind.IMAGE) {
-                compressImageIfNeeded(rawBytes, detectedMime)
+                compressImageIfNeeded(rawBytes, normalizedMime)
             } else {
-                rawBytes to normalizeMimeType(kind, detectedMime, name)
+                rawBytes to normalizedMime
             }
 
             if (finalBytes.size > MAX_INLINE_BYTES) {
@@ -130,6 +134,43 @@ object AttachmentLoader {
         }
     }
 
+    private fun readExifOrientation(rawBytes: ByteArray): Int {
+        return try {
+            ByteArrayInputStream(rawBytes).use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            }
+        } catch (_: Throwable) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+    }
+
+    private fun buildOrientationMatrix(orientation: Int): Matrix? {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                matrix.setRotate(180f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.setRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.setRotate(-90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            else -> return null
+        }
+        return matrix
+    }
+
     private fun compressImageIfNeeded(rawBytes: ByteArray, originalMime: String): Pair<ByteArray, String> {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
@@ -139,8 +180,9 @@ object AttachmentLoader {
             return rawBytes to originalMime
         }
 
+        val exifMatrix = buildOrientationMatrix(readExifOrientation(rawBytes))
         val needsResize = width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || rawBytes.size > 3 * 1024 * 1024
-        if (!needsResize) {
+        if (!needsResize && exifMatrix == null) {
             return rawBytes to originalMime
         }
 
@@ -152,26 +194,34 @@ object AttachmentLoader {
         val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
             ?: return rawBytes to originalMime
 
-        val scale = minOf(
-            MAX_IMAGE_DIMENSION.toFloat() / decoded.width,
-            MAX_IMAGE_DIMENSION.toFloat() / decoded.height,
-            1f
-        )
-        val scaled = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                decoded,
-                (decoded.width * scale).toInt().coerceAtLeast(1),
-                (decoded.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
+        val oriented = if (exifMatrix != null) {
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, exifMatrix, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
         } else {
             decoded
         }
 
+        val scale = minOf(
+            MAX_IMAGE_DIMENSION.toFloat() / oriented.width,
+            MAX_IMAGE_DIMENSION.toFloat() / oriented.height,
+            1f
+        )
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                oriented,
+                (oriented.width * scale).toInt().coerceAtLeast(1),
+                (oriented.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            oriented
+        }
+
         val out = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        if (scaled !== decoded) scaled.recycle()
-        decoded.recycle()
+        if (scaled !== oriented) scaled.recycle()
+        oriented.recycle()
         return out.toByteArray() to "image/jpeg"
     }
 }
@@ -254,7 +304,10 @@ class AudioRecorderController(private val context: Context) {
                     stop()
                 } catch (_: Exception) {
                 }
-                release()
+                try {
+                    release()
+                } catch (_: Exception) {
+                }
             }
         } catch (_: Exception) {
         } finally {

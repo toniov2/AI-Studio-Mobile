@@ -4,7 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import com.example.model.AttachmentKind
+import com.example.model.BuiltinToolId
 import com.example.model.ChatMessage
+import com.example.model.CustomFunctionDef
+import com.example.model.FewShotExample
 import com.example.model.GroundingSource
 import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
@@ -13,10 +16,12 @@ import com.example.model.PendingAttachment
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
+import com.example.model.StudioImageStylePreset
 import com.example.model.StudioModelOption
 import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
 import com.example.model.TokenUsageSummary
+import com.example.model.ToolCallTrace
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -25,6 +30,7 @@ import com.google.firebase.ai.type.CodeExecutionResultPart
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.ContentBlockedException
 import com.google.firebase.ai.type.ExecutableCodePart
+import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.ImageConfig
 import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.QuotaExceededException
@@ -34,6 +40,7 @@ import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.TextPart
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
@@ -49,9 +56,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "GeminiStudioRepo"
-private const val PRIMARY_TIMEOUT_MS = 30_000L
+private const val DEFAULT_PRIMARY_TIMEOUT_MS = 35_000L
+private const val COMPLEX_PRIMARY_TIMEOUT_MS = 50_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
+private const val MAX_FUNCTION_CALL_ROUNDS = 4
+
+private fun resolvePrimaryTimeoutMs(params: StudioInferenceParams): Long {
+    return if (
+        params.thinkingLevel == StudioThinkingLevel.HIGH ||
+        params.enableCodeExecution ||
+        params.enableFunctionCalling
+    ) {
+        COMPLEX_PRIMARY_TIMEOUT_MS
+    } else {
+        DEFAULT_PRIMARY_TIMEOUT_MS
+    }
+}
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -79,6 +100,10 @@ data class StudioInferenceParams(
     val enableGoogleSearch: Boolean = false,
     val enableUrlContext: Boolean = false,
     val enableCodeExecution: Boolean = false,
+    val enableFunctionCalling: Boolean = false,
+    val enabledBuiltinTools: Set<BuiltinToolId> = BuiltinToolId.entries.toSet(),
+    val customFunctions: List<CustomFunctionDef> = emptyList(),
+    val fewShotExamples: List<FewShotExample> = emptyList(),
     val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD
 )
 
@@ -115,11 +140,40 @@ class GeminiStudioRepository {
         )
     }
 
+    private val promptEnhancerModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = StudioModelOption.GEMINI_3_5_FLASH_LITE.modelId,
+            generationConfig = generationConfig {
+                temperature = 0.4f
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "Ты — эксперт по промпт-инжинирингу в Google AI Studio. " +
+                        "Перепиши черновой запрос пользователя так, чтобы он стал четким, структурированным и максимально эффективным для Gemini. " +
+                        "Сохрани язык запроса пользователя и не добавляй лишних пояснений — верни только улучшенный текст промпта."
+                )
+            }
+        )
+    }
+
     private fun buildToolsList(params: StudioInferenceParams): List<Tool> {
         val tools = mutableListOf<Tool>()
         if (params.enableGoogleSearch) tools.add(Tool.googleSearch())
         if (params.enableUrlContext) tools.add(Tool.urlContext())
         if (params.enableCodeExecution) tools.add(Tool.codeExecution())
+        if (params.enableFunctionCalling) {
+            val declarations = StudioToolsEngine.buildFunctionDeclarations(
+                enabledBuiltins = params.enabledBuiltinTools,
+                customFunctions = params.customFunctions
+            )
+            if (declarations.isNotEmpty()) {
+                tools.add(Tool.functionDeclarations(declarations))
+            }
+        }
         return tools
     }
 
@@ -240,6 +294,31 @@ class GeminiStudioRepository {
         return false
     }
 
+    suspend fun enhancePrompt(draftPrompt: String): Result<String> {
+        val clean = draftPrompt.trim()
+        if (clean.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Введите черновик промпта для улучшения."))
+        }
+        return try {
+            val improved = withTimeout(18_000L) {
+                val buf = StringBuilder()
+                promptEnhancerModel.generateContentStream(clean).collect { chunk ->
+                    buf.append(chunk.text.orEmpty())
+                }
+                buf.toString().trim()
+            }
+            if (improved.isBlank()) {
+                Result.failure(IllegalStateException("Не удалось улучшить промпт."))
+            } else {
+                Result.success(improved)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun streamChatTurn(
         historyMessages: List<ChatMessage>,
         promptText: String,
@@ -259,6 +338,7 @@ class GeminiStudioRepository {
             !params.enableGoogleSearch &&
             !params.enableUrlContext &&
             !params.enableCodeExecution &&
+            !params.enableFunctionCalling &&
             params.safetyPreset == StudioSafetyPreset.STANDARD
 
         val primaryModel = if (isDefaultAnchor) defaultModelAnchor else buildChatModel(params)
@@ -266,128 +346,189 @@ class GeminiStudioRepository {
             buildChatModel(
                 params.copy(
                     model = StudioModelOption.GEMINI_3_5_FLASH_LITE,
-                    thinkingLevel = StudioThinkingLevel.MINIMAL
+                    thinkingLevel = StudioThinkingLevel.MINIMAL,
+                    includeThoughts = false
                 )
             )
         } else {
             null
         }
 
-        val sdkHistory = mapHistoryToSdk(historyMessages)
+        val fewShotHistory = mapFewShotToSdk(params.fewShotExamples)
+        val sdkHistory = fewShotHistory + mapHistoryToSdk(historyMessages)
         val userContent = buildMultimodalUserContent(promptText, attachments)
+        val runtimeSnapshot = WorkspaceRuntimeSnapshot(
+            modelId = params.model.modelId,
+            thinkingLevel = params.thinkingLevel.name,
+            temperature = params.temperature,
+            topP = params.topP,
+            maxOutputTokens = params.maxOutputTokens,
+            runMode = "CHAT",
+            messageCount = historyMessages.size,
+            activeTools = buildList {
+                if (params.enableGoogleSearch) add("google_search")
+                if (params.enableUrlContext) add("url_context")
+                if (params.enableCodeExecution) add("code_execution")
+                if (params.enableFunctionCalling) add("function_calling")
+            }
+        )
 
         val thoughtsBuf = StringBuilder()
         val answerBuf = StringBuilder()
-        val codeBlocksBuf = StringBuilder()
         var lastUsage: TokenUsageSummary? = null
         val searchQueries = linkedSetOf<String>()
         val groundingSources = linkedMapOf<String, GroundingSource>()
         val retrievedUrls = linkedSetOf<String>()
+        val toolCallTraces = mutableListOf<ToolCallTrace>()
 
         suspend fun runAttempt(model: GenerativeModel, modelId: String, timeoutMs: Long): String {
             thoughtsBuf.clear()
             answerBuf.clear()
-            codeBlocksBuf.clear()
             lastUsage = null
             searchQueries.clear()
             groundingSources.clear()
             retrievedUrls.clear()
+            toolCallTraces.clear()
 
             return withTimeout(timeoutMs) {
                 val chat = model.startChat(history = sdkHistory)
-                chat.sendMessageStream(userContent).collect { chunk ->
-                    val candidate = chunk.candidates.firstOrNull()
-                    val parts = candidate?.content?.parts.orEmpty()
+                var nextInput: Content = userContent
+                var round = 0
 
-                    if (parts.isNotEmpty()) {
-                        for (part in parts) {
-                            when (part) {
-                                is TextPart -> {
-                                    if (part.isThought) {
-                                        thoughtsBuf.append(part.text)
-                                    } else {
-                                        answerBuf.append(part.text)
+                while (round <= MAX_FUNCTION_CALL_ROUNDS) {
+                    val roundFunctionCalls = mutableListOf<FunctionCallPart>()
+
+                    chat.sendMessageStream(nextInput).collect { chunk ->
+                        val candidate = chunk.candidates.firstOrNull()
+                        val parts = candidate?.content?.parts.orEmpty()
+
+                        if (parts.isNotEmpty()) {
+                            for (part in parts) {
+                                when (part) {
+                                    is TextPart -> {
+                                        if (part.isThought) {
+                                            thoughtsBuf.append(part.text)
+                                        } else {
+                                            answerBuf.append(part.text)
+                                        }
                                     }
-                                }
-                                is ExecutableCodePart -> {
-                                    val lang = part.language.lowercase().ifBlank { "python" }
-                                    codeBlocksBuf.append("\n\n```$lang\n${part.code.trimEnd()}\n```\n")
-                                }
-                                is CodeExecutionResultPart -> {
-                                    val label = if (part.executionSucceeded()) "Результат выполнения" else "Ошибка выполнения (${part.outcome})"
-                                    if (part.output.isNotBlank()) {
-                                        codeBlocksBuf.append("\n**$label:**\n```text\n${part.output.trimEnd()}\n```\n")
+                                    is ExecutableCodePart -> {
+                                        val lang = part.language.lowercase().ifBlank { "python" }
+                                        answerBuf.append("\n\n```$lang\n${part.code.trimEnd()}\n```\n")
                                     }
-                                }
-                                else -> Unit
-                            }
-                        }
-                    } else {
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
-                            answerBuf.append(delta)
-                        }
-                        chunk.thoughtSummary?.takeIf { it.isNotBlank() }?.let { summary ->
-                            if (thoughtsBuf.isEmpty()) thoughtsBuf.append(summary)
-                        }
-                    }
-
-                    chunk.usageMetadata?.let { u ->
-                        lastUsage = TokenUsageSummary(
-                            promptTokens = u.promptTokenCount,
-                            candidatesTokens = u.candidatesTokenCount ?: 0,
-                            thoughtsTokens = u.thoughtsTokenCount,
-                            totalTokens = u.totalTokenCount
-                        )
-                    }
-
-                    candidate?.groundingMetadata?.let { gm ->
-                        gm.webSearchQueries.forEach { q ->
-                            if (q.isNotBlank()) searchQueries.add(q)
-                        }
-                        gm.groundingChunks.forEach { gc ->
-                            gc.web?.let { web ->
-                                val uri = web.uri
-                                if (!uri.isNullOrBlank()) {
-                                    groundingSources[uri] = GroundingSource(
-                                        title = web.title?.ifBlank { web.domain ?: uri } ?: uri,
-                                        domain = web.domain.orEmpty(),
-                                        uri = uri
-                                    )
+                                    is CodeExecutionResultPart -> {
+                                        val label = if (part.executionSucceeded()) {
+                                            "Результат выполнения"
+                                        } else {
+                                            "Ошибка выполнения (${part.outcome})"
+                                        }
+                                        if (part.output.isNotBlank()) {
+                                            answerBuf.append("\n**$label:**\n```text\n${part.output.trimEnd()}\n```\n")
+                                        }
+                                    }
+                                    is FunctionCallPart -> {
+                                        roundFunctionCalls.add(part)
+                                    }
+                                    else -> Unit
                                 }
                             }
+                        } else {
+                            val delta = chunk.text
+                            if (!delta.isNullOrEmpty()) {
+                                answerBuf.append(delta)
+                            }
+                            chunk.thoughtSummary?.takeIf { it.isNotBlank() }?.let { summary ->
+                                if (thoughtsBuf.isEmpty()) thoughtsBuf.append(summary)
+                            }
+                            if (chunk.functionCalls.isNotEmpty()) {
+                                roundFunctionCalls.addAll(chunk.functionCalls)
+                            }
                         }
-                    }
 
-                    candidate?.urlContextMetadata?.urlMetadata?.forEach { um ->
-                        um.retrievedUrl?.takeIf { it.isNotBlank() }?.let { retrievedUrls.add(it) }
-                    }
-
-                    val combinedLive = buildString {
-                        append(answerBuf)
-                        if (codeBlocksBuf.isNotEmpty()) append(codeBlocksBuf)
-                    }
-                    if (combinedLive.isNotEmpty() || thoughtsBuf.isNotEmpty()) {
-                        emit(
-                            StreamEvent.Chunk(
-                                accumulatedText = combinedLive,
-                                accumulatedThoughts = thoughtsBuf.toString(),
-                                activeModelId = modelId
+                        chunk.usageMetadata?.let { u ->
+                            lastUsage = TokenUsageSummary(
+                                promptTokens = u.promptTokenCount,
+                                candidatesTokens = u.candidatesTokenCount ?: 0,
+                                thoughtsTokens = u.thoughtsTokenCount,
+                                totalTokens = u.totalTokenCount
                             )
-                        )
+                        }
+
+                        candidate?.groundingMetadata?.let { gm ->
+                            gm.webSearchQueries.forEach { q ->
+                                if (q.isNotBlank()) searchQueries.add(q)
+                            }
+                            gm.groundingChunks.forEach { gc ->
+                                gc.web?.let { web ->
+                                    val uri = web.uri
+                                    if (!uri.isNullOrBlank()) {
+                                        groundingSources[uri] = GroundingSource(
+                                            title = web.title?.ifBlank { web.domain ?: uri } ?: uri,
+                                            domain = web.domain.orEmpty(),
+                                            uri = uri
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        candidate?.urlContextMetadata?.urlMetadata?.forEach { um ->
+                            um.retrievedUrl?.takeIf { it.isNotBlank() }?.let { retrievedUrls.add(it) }
+                        }
+
+                        if (answerBuf.isNotEmpty() || thoughtsBuf.isNotEmpty()) {
+                            emit(
+                                StreamEvent.Chunk(
+                                    accumulatedText = answerBuf.toString(),
+                                    accumulatedThoughts = thoughtsBuf.toString(),
+                                    activeModelId = modelId
+                                )
+                            )
+                        }
                     }
+
+                    if (roundFunctionCalls.isEmpty() || !params.enableFunctionCalling || round == MAX_FUNCTION_CALL_ROUNDS) {
+                        break
+                    }
+
+                    val responseParts = roundFunctionCalls.map { fnCall ->
+                        val (respPart, trace) = StudioToolsEngine.executeFunctionCall(
+                            call = fnCall,
+                            historyMessages = historyMessages,
+                            snapshot = runtimeSnapshot,
+                            customFunctions = params.customFunctions
+                        )
+                        toolCallTraces.add(trace)
+                        respPart
+                    }
+
+                    thoughtsBuf.append(
+                        roundFunctionCalls.joinToString("\n") { call ->
+                            "⚡ Вызов функции: ${call.name}(${call.args})"
+                        } + "\n"
+                    )
+                    emit(
+                        StreamEvent.Chunk(
+                            accumulatedText = answerBuf.toString(),
+                            accumulatedThoughts = thoughtsBuf.toString(),
+                            activeModelId = modelId
+                        )
+                    )
+
+                    nextInput = content("function") {
+                        responseParts.forEach { part(it) }
+                    }
+                    round++
                 }
 
-                buildString {
-                    append(answerBuf)
-                    if (codeBlocksBuf.isNotEmpty()) append(codeBlocksBuf)
-                }.trim()
+                answerBuf.toString().trim()
             }
         }
 
         var usedModelId = params.model.modelId
+        val primaryTimeout = resolvePrimaryTimeoutMs(params)
         val resultText = try {
-            runAttempt(primaryModel, params.model.modelId, PRIMARY_TIMEOUT_MS)
+            runAttempt(primaryModel, params.model.modelId, primaryTimeout)
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (fallbackModel == null) throw e
@@ -416,7 +557,8 @@ class GeminiStudioRepository {
                     tokenUsage = lastUsage,
                     webSearchQueries = searchQueries.toList(),
                     groundingSources = groundingSources.values.toList(),
-                    retrievedUrls = retrievedUrls.toList()
+                    retrievedUrls = retrievedUrls.toList(),
+                    toolCalls = toolCallTraces.toList()
                 )
             )
         )
@@ -435,7 +577,8 @@ class GeminiStudioRepository {
             buildStructuredJsonModel(
                 params.copy(
                     model = StudioModelOption.GEMINI_3_5_FLASH_LITE,
-                    thinkingLevel = StudioThinkingLevel.MINIMAL
+                    thinkingLevel = StudioThinkingLevel.MINIMAL,
+                    includeThoughts = false
                 ),
                 schema
             )
@@ -452,7 +595,8 @@ class GeminiStudioRepository {
             lastUsage = null
             return withTimeout(timeoutMs) {
                 val buffer = StringBuilder()
-                model.generateContentStream(userContent).collect { chunk ->
+                val chat = model.startChat(history = mapFewShotToSdk(params.fewShotExamples))
+                chat.sendMessageStream(userContent).collect { chunk ->
                     val parts = chunk.candidates.firstOrNull()?.content?.parts.orEmpty()
                     if (parts.isNotEmpty()) {
                         for (part in parts) {
@@ -488,8 +632,9 @@ class GeminiStudioRepository {
         }
 
         var usedModelId = params.model.modelId
+        val primaryTimeout = resolvePrimaryTimeoutMs(params)
         val rawJson = try {
-            runAttempt(primaryModel, params.model.modelId, PRIMARY_TIMEOUT_MS)
+            runAttempt(primaryModel, params.model.modelId, primaryTimeout)
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (fallbackModel == null) throw e
@@ -524,7 +669,9 @@ class GeminiStudioRepository {
         attachments: List<PendingAttachment>,
         imageModelOption: StudioImageModelOption,
         aspectRatio: StudioAspectRatio,
-        resolution: StudioImageResolution
+        resolution: StudioImageResolution,
+        stylePreset: StudioImageStylePreset = StudioImageStylePreset.NONE,
+        negativeHint: String = ""
     ): GeneratedImageResult {
         val startedAt = System.currentTimeMillis()
         val sdkAspect = when (aspectRatio) {
@@ -550,18 +697,29 @@ class GeminiStudioRepository {
         )
 
         val inputImages = attachments.filter { it.kind == AttachmentKind.IMAGE }
-        val cleanPrompt = promptText.trim().ifEmpty { "Улучши это изображение и сделай его выразительнее." }
+        val basePrompt = promptText.trim().ifEmpty { "Улучши это изображение и сделай его выразительнее." }
+        val fullPrompt = buildString {
+            append(basePrompt)
+            if (stylePreset != StudioImageStylePreset.NONE && stylePreset.promptSuffix.isNotBlank()) {
+                append(", style: ")
+                append(stylePreset.promptSuffix)
+            }
+            if (negativeHint.isNotBlank()) {
+                append(". Avoid: ")
+                append(negativeHint.trim())
+            }
+        }
 
         val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
             if (inputImages.isEmpty()) {
-                imageModel.generateContent(cleanPrompt)
+                imageModel.generateContent(fullPrompt)
             } else {
                 val requestContent = content {
                     for (img in inputImages) {
                         val bmp = BitmapFactory.decodeByteArray(img.bytes, 0, img.bytes.size)
                         if (bmp != null) image(bmp)
                     }
-                    text(cleanPrompt)
+                    text(fullPrompt)
                 }
                 imageModel.generateContent(requestContent)
             }
@@ -603,7 +761,9 @@ class GeminiStudioRepository {
     ): Result<Int> {
         return try {
             val model = buildChatModel(params)
-            val allContents = mapHistoryToSdk(historyMessages) + buildMultimodalUserContent(promptText, attachments)
+            val allContents = mapFewShotToSdk(params.fewShotExamples) +
+                mapHistoryToSdk(historyMessages) +
+                buildMultimodalUserContent(promptText, attachments)
             val resp = withTimeout(10_000L) {
                 model.countTokens(allContents)
             }
@@ -626,9 +786,22 @@ class GeminiStudioRepository {
                 "Превышен лимит запросов (429). Подождите несколько секунд или переключитесь на Gemini 3.5 Flash-Lite."
             raw.contains("403") || raw.contains("app check", ignoreCase = true) ->
                 "Ошибка доступа / App Check (403). Проверьте подключение к Firebase и актуальность конфигурации."
-            e is TimeoutCancellationException || e is RequestTimeoutException ->
+            raw.contains("503") || raw.contains("unavailable", ignoreCase = true) || raw.contains("overloaded", ignoreCase = true) ->
+                "Сервер Gemini временно перегружен (503). Повторите запрос через пару секунд или выберите Flash-Lite."
+            e is TimeoutCancellationException || e is RequestTimeoutException || raw.contains("504") || raw.contains("deadline exceeded", ignoreCase = true) ->
                 "Превышено время ожидания ответа от Gemini. Попробуйте еще раз или уменьшите глубину мышления."
             else -> raw.ifBlank { "Ошибка генерации ответа Gemini." }
+        }
+    }
+
+    private fun mapFewShotToSdk(examples: List<FewShotExample>): List<Content> {
+        val enabled = examples.filter { it.enabled && it.userText.isNotBlank() && it.modelText.isNotBlank() }
+        if (enabled.isEmpty()) return emptyList()
+        return enabled.flatMap { ex ->
+            listOf(
+                content("user") { text(ex.userText.trim()) },
+                content("model") { text(ex.modelText.trim()) }
+            )
         }
     }
 

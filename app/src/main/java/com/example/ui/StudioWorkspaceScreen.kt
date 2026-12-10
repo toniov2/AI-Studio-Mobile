@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,7 +9,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +44,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -45,6 +54,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -52,6 +62,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Image
@@ -61,11 +72,18 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
@@ -92,6 +110,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,9 +123,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -121,19 +142,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.auth.signOutFromStudio
+import com.example.data.StudioUserPreferences
+import com.example.media.LocalMediaCache
 import com.example.media.formatFileSize
 import com.example.model.AttachmentKind
 import com.example.model.ChatMessage
 import com.example.model.ChatSession
 import com.example.model.MessageTelemetry
 import com.example.model.PendingAttachment
+import com.example.model.PromptVariableUtils
+import com.example.model.QuickFollowUpAction
 import com.example.model.StarterPromptCard
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
+import com.example.model.StudioImageStylePreset
 import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
+import com.example.ui.theme.GeminiEmerald
+import com.example.ui.theme.GeminiPulseDot
+import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.expressivePress
+import com.example.ui.theme.rememberGeminiAuroraBrush
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -176,6 +207,10 @@ fun StudioWorkspaceScreen(
     val messageTelemetry by viewModel.messageTelemetry.collectAsStateWithLifecycle()
     val promptTokenCount by viewModel.promptTokenCount.collectAsStateWithLifecycle()
     val isCountingTokens by viewModel.isCountingTokens.collectAsStateWithLifecycle()
+    val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val isEnhancingPrompt by viewModel.isEnhancingPrompt.collectAsStateWithLifecycle()
+    val canUndoPromptEnhance by viewModel.canUndoPromptEnhance.collectAsStateWithLifecycle()
+    val mediaCacheSizeBytes by viewModel.mediaCacheSizeBytes.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -184,12 +219,26 @@ fun StudioWorkspaceScreen(
     var isTabletInspectorOpen by remember { mutableStateOf(true) }
     var showCodeExportSheet by remember { mutableStateOf(false) }
     var showSchemaBuilderSheet by remember { mutableStateOf(false) }
+    var showFewShotSheet by remember { mutableStateOf(false) }
+    var showFunctionsSheet by remember { mutableStateOf(false) }
+    var showGallerySheet by remember { mutableStateOf(false) }
+    var inspectedMessagePair by remember { mutableStateOf<Pair<ChatMessage, MessageTelemetry?>?>(null) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showPreviewSheet by remember { mutableStateOf(false) }
+    var previewArtifactOverride by remember { mutableStateOf<PreviewArtifact?>(null) }
     var sessionToRename by remember { mutableStateOf<ChatSession?>(null) }
+    var sessionToDelete by remember { mutableStateOf<ChatSession?>(null) }
     var messageToEdit by remember { mutableStateOf<ChatMessage?>(null) }
     var fullscreenImage by remember { mutableStateOf<FullscreenImagePayload?>(null) }
     var pendingAudioAction by remember { mutableStateOf(PendingAudioAction.RECORD_MEMO) }
+    var inChatSearchOpen by remember { mutableStateOf(false) }
+    var inChatSearchQuery by remember { mutableStateOf("") }
+
+    LaunchedEffect(activeSessionId) {
+        inChatSearchOpen = false
+        inChatSearchQuery = ""
+    }
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
@@ -249,7 +298,13 @@ fun StudioWorkspaceScreen(
         }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    CompositionLocalProvider(
+        LocalCodePreviewHandler provides { lang, code ->
+            previewArtifactOverride = PreviewArtifactExtractor.buildPreviewDocument(lang, code)
+            showPreviewSheet = true
+        }
+    ) {
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isCompactWidth = maxWidth < 600.dp
         val isExpandedLayout = maxWidth >= 840.dp
         val isDesktopInspectorAvailable = maxWidth >= 1120.dp
@@ -265,6 +320,7 @@ fun StudioWorkspaceScreen(
                 sessionsState = sessionsState,
                 presetsState = presetsState,
                 activeSessionId = activeSessionId,
+                pinnedSessionIds = userPreferences.pinnedSessionIds,
                 searchQuery = searchQuery,
                 onSearchChange = viewModel::updateSearchQuery,
                 onNewChat = {
@@ -276,7 +332,12 @@ fun StudioWorkspaceScreen(
                     if (!isExpandedLayout) scope.launch { drawerState.close() }
                 },
                 onRenameSession = { session -> sessionToRename = session },
-                onDeleteSession = { session -> viewModel.deleteSession(session.id) },
+                onTogglePinSession = { session -> viewModel.togglePinnedSession(session.id) },
+                onDuplicateSession = { session ->
+                    viewModel.duplicateSession(session)
+                    if (!isExpandedLayout) scope.launch { drawerState.close() }
+                },
+                onDeleteSession = { session -> sessionToDelete = session },
                 onSelectPreset = { preset ->
                     viewModel.applyPreset(preset)
                     if (!isExpandedLayout) scope.launch { drawerState.close() }
@@ -292,6 +353,7 @@ fun StudioWorkspaceScreen(
                 isExpandedLayout = isExpandedLayout,
                 currentUser = currentUser,
                 workspaceConfig = workspaceConfig,
+                userPreferences = userPreferences,
                 messagesState = messagesState,
                 generationState = generationState,
                 compareState = compareState,
@@ -304,24 +366,50 @@ fun StudioWorkspaceScreen(
                 messageTelemetry = messageTelemetry,
                 promptTokenCount = promptTokenCount,
                 isCountingTokens = isCountingTokens,
+                isEnhancingPrompt = isEnhancingPrompt,
+                canUndoPromptEnhance = canUndoPromptEnhance,
+                inChatSearchOpen = inChatSearchOpen,
+                inChatSearchQuery = inChatSearchQuery,
                 snackbarHostState = snackbarHostState,
                 onOpenDrawer = { scope.launch { drawerState.open() } },
                 onNewChat = viewModel::startNewSession,
+                onToggleInChatSearch = {
+                    inChatSearchOpen = !inChatSearchOpen
+                    if (!inChatSearchOpen) inChatSearchQuery = ""
+                },
+                onInChatSearchChange = { inChatSearchQuery = it },
                 onSelectModel = viewModel::updateModel,
                 onSelectCompareModel = viewModel::updateCompareModel,
                 onSelectRunMode = viewModel::updateRunMode,
                 onSelectImageModel = viewModel::updateImageModel,
                 onSelectAspectRatio = viewModel::updateAspectRatio,
                 onSelectImageResolution = viewModel::updateImageResolution,
+                onSelectImageStyle = viewModel::updateImageStylePreset,
                 onToggleGoogleSearch = viewModel::toggleGoogleSearch,
                 onToggleUrlContext = viewModel::toggleUrlContext,
                 onToggleCodeExecution = viewModel::toggleCodeExecution,
+                onToggleFunctionCalling = viewModel::toggleFunctionCalling,
                 onOpenSchemaBuilder = { showSchemaBuilderSheet = true },
+                onOpenFewShotSheet = { showFewShotSheet = true },
+                onOpenFunctionsSheet = { showFunctionsSheet = true },
+                onOpenGallery = { showGallerySheet = true },
                 onOpenCodeExport = { showCodeExportSheet = true },
                 onExportChatMarkdown = {
                     val md = viewModel.buildSessionMarkdownExport()
                     clipboard.setText(AnnotatedString(md))
                     viewModel.showMessage("Диалог скопирован в формате Markdown")
+                },
+                onShareChatMarkdown = {
+                    val md = viewModel.buildSessionMarkdownExport()
+                    runCatching {
+                        val intent = LocalMediaCache.createTextShareIntent(
+                            subject = "AI Studio Chat Export",
+                            content = md
+                        )
+                        context.startActivity(Intent.createChooser(intent, "Поделиться диалогом"))
+                    }.onFailure {
+                        viewModel.showMessage("Не удалось открыть меню отправки")
+                    }
                 },
                 onOpenRunSettings = {
                     if (isDesktopInspectorAvailable) {
@@ -330,17 +418,31 @@ fun StudioWorkspaceScreen(
                         showRunSettingsSheet = true
                     }
                 },
-                onOpenAccount = { showAccountDialog = true },
+                onOpenAccount = {
+                    viewModel.refreshMediaCacheSize()
+                    showAccountDialog = true
+                },
+                onOpenPreview = {
+                    previewArtifactOverride = null
+                    showPreviewSheet = true
+                },
                 onStarterCardClick = viewModel::applyStarterCard,
                 onPromptChange = viewModel::updatePromptInput,
+                onUpdatePromptVariable = viewModel::updatePromptVariable,
+                onEnhancePrompt = viewModel::enhanceDraftWithAi,
+                onUndoEnhancePrompt = viewModel::undoEnhancedPrompt,
                 onCountTokens = viewModel::countCurrentPromptTokens,
                 onSendPrompt = viewModel::sendPrompt,
                 onStopGeneration = viewModel::stopGeneration,
                 onRegenerate = viewModel::regenerateLastResponse,
                 onEditUserMessage = { msg -> messageToEdit = msg },
                 onDeleteMessage = viewModel::deleteSingleMessage,
+                onForkFromMessage = viewModel::forkSessionFromMessage,
+                onInspectMessage = { msg, telemetry -> inspectedMessagePair = msg to telemetry },
+                onQuickFollowUp = viewModel::sendQuickFollowUp,
                 onChooseCompareCandidate = viewModel::chooseCompareCandidate,
                 onDismissCompare = viewModel::dismissComparePanel,
+                onRetryError = viewModel::retryAfterError,
                 onDismissGenError = viewModel::clearGenerationError,
                 onToggleSpeakMessage = viewModel::toggleSpeakMessage,
                 onOpenImage = { payload -> fullscreenImage = payload },
@@ -427,11 +529,17 @@ fun StudioWorkspaceScreen(
                             config = workspaceConfig,
                             themeMode = themeMode,
                             isDockedInspector = true,
+                            fewShotCount = userPreferences.fewShotExamples.count { it.enabled },
+                            customFunctionsCount = userPreferences.customFunctions.size,
+                            onOpenFewShotSheet = { showFewShotSheet = true },
+                            onOpenFunctionsSheet = { showFunctionsSheet = true },
                             onSelectRunMode = viewModel::updateRunMode,
                             onSelectCompareModel = viewModel::updateCompareModel,
                             onSelectImageModel = viewModel::updateImageModel,
                             onSelectAspectRatio = viewModel::updateAspectRatio,
                             onSelectImageResolution = viewModel::updateImageResolution,
+                            onSelectImageStyle = viewModel::updateImageStylePreset,
+                            onChangeImageNegativeHint = viewModel::updateImageNegativeHint,
                             onOpenSchemaBuilder = { showSchemaBuilderSheet = true },
                             onSelectModel = viewModel::updateModel,
                             onSelectThinking = viewModel::updateThinkingLevel,
@@ -439,6 +547,7 @@ fun StudioWorkspaceScreen(
                             onToggleGoogleSearch = viewModel::toggleGoogleSearch,
                             onToggleUrlContext = viewModel::toggleUrlContext,
                             onToggleCodeExecution = viewModel::toggleCodeExecution,
+                            onToggleFunctionCalling = viewModel::toggleFunctionCalling,
                             onChangeTemperature = viewModel::updateTemperature,
                             onChangeTopP = viewModel::updateTopP,
                             onChangeMaxOutputTokens = viewModel::updateMaxOutputTokens,
@@ -470,17 +579,59 @@ fun StudioWorkspaceScreen(
                 content = workspaceScaffold
             )
         }
+        }
+    }
+
+    if (showPreviewSheet) {
+        val activeMessages = (messagesState as? CloudUiState.Success)?.data.orEmpty()
+        val activeSessionTitle = (sessionsState as? CloudUiState.Success)?.data
+            ?.firstOrNull { it.id == activeSessionId }
+            ?.title
+            .orEmpty()
+        StudioProjectPreviewSheet(
+            projectTitle = activeSessionTitle.ifBlank { "AI Studio Mobile" },
+            workspaceConfig = workspaceConfig,
+            messages = activeMessages,
+            fewShotCount = userPreferences.fewShotExamples.count { it.enabled },
+            explicitArtifact = previewArtifactOverride,
+            onGenerateHtmlDemo = {
+                showPreviewSheet = false
+                previewArtifactOverride = null
+                viewModel.updateRunMode(StudioRunMode.CHAT)
+                viewModel.updatePromptInput(
+                    "Создай стильный интерактивный HTML+CSS+JS мини-интерфейс в одном блоке кода ```html (темная тема Obsidian, карточки с метриками и интерактивная кнопка) для Live Preview."
+                )
+                viewModel.sendPrompt()
+            },
+            onCopyMessage = viewModel::showMessage,
+            onDismiss = {
+                showPreviewSheet = false
+                previewArtifactOverride = null
+            }
+        )
     }
 
     if (showRunSettingsSheet) {
         RunSettingsSheet(
             config = workspaceConfig,
             themeMode = themeMode,
+            fewShotCount = userPreferences.fewShotExamples.count { it.enabled },
+            customFunctionsCount = userPreferences.customFunctions.size,
+            onOpenFewShotSheet = {
+                showRunSettingsSheet = false
+                showFewShotSheet = true
+            },
+            onOpenFunctionsSheet = {
+                showRunSettingsSheet = false
+                showFunctionsSheet = true
+            },
             onSelectRunMode = viewModel::updateRunMode,
             onSelectCompareModel = viewModel::updateCompareModel,
             onSelectImageModel = viewModel::updateImageModel,
             onSelectAspectRatio = viewModel::updateAspectRatio,
             onSelectImageResolution = viewModel::updateImageResolution,
+            onSelectImageStyle = viewModel::updateImageStylePreset,
+            onChangeImageNegativeHint = viewModel::updateImageNegativeHint,
             onOpenSchemaBuilder = {
                 showRunSettingsSheet = false
                 showSchemaBuilderSheet = true
@@ -491,6 +642,7 @@ fun StudioWorkspaceScreen(
             onToggleGoogleSearch = viewModel::toggleGoogleSearch,
             onToggleUrlContext = viewModel::toggleUrlContext,
             onToggleCodeExecution = viewModel::toggleCodeExecution,
+            onToggleFunctionCalling = viewModel::toggleFunctionCalling,
             onChangeTemperature = viewModel::updateTemperature,
             onChangeTopP = viewModel::updateTopP,
             onChangeMaxOutputTokens = viewModel::updateMaxOutputTokens,
@@ -510,6 +662,7 @@ fun StudioWorkspaceScreen(
         CodeExportSheet(
             config = workspaceConfig,
             samplePrompt = promptInput,
+            userPreferences = userPreferences,
             onCopyMessage = viewModel::showMessage,
             onDismiss = { showCodeExportSheet = false }
         )
@@ -520,8 +673,60 @@ fun StudioWorkspaceScreen(
             schemaFields = workspaceConfig.schemaFields,
             onApplyTemplate = viewModel::applySchemaTemplate,
             onAddField = viewModel::addSchemaField,
+            onToggleFieldRequired = viewModel::toggleSchemaFieldRequired,
             onRemoveField = viewModel::removeSchemaField,
+            onCopySchema = viewModel::showMessage,
             onDismiss = { showSchemaBuilderSheet = false }
+        )
+    }
+
+    if (showFewShotSheet) {
+        FewShotExamplesSheet(
+            examples = userPreferences.fewShotExamples,
+            onAddExample = viewModel::addFewShotExample,
+            onToggleExample = viewModel::toggleFewShotExample,
+            onDeleteExample = viewModel::deleteFewShotExample,
+            onDismiss = { showFewShotSheet = false }
+        )
+    }
+
+    if (showFunctionsSheet) {
+        FunctionCallingSheet(
+            enabled = workspaceConfig.enableFunctionCalling,
+            enabledBuiltinTools = workspaceConfig.enabledBuiltinTools,
+            customFunctions = userPreferences.customFunctions,
+            onToggleMaster = viewModel::toggleFunctionCalling,
+            onToggleBuiltinTool = viewModel::toggleBuiltinTool,
+            onAddCustomFunction = viewModel::addCustomFunction,
+            onToggleCustomFunction = viewModel::toggleCustomFunction,
+            onDeleteCustomFunction = viewModel::deleteCustomFunction,
+            onDismiss = { showFunctionsSheet = false }
+        )
+    }
+
+    if (showGallerySheet) {
+        MediaGallerySheet(
+            onOpenFullscreen = { bmp, file, title ->
+                fullscreenImage = FullscreenImagePayload(
+                    bitmap = bmp,
+                    sourceFile = file,
+                    title = title
+                )
+            },
+            onEditBitmapInImageMode = { bmp, title ->
+                viewModel.editBitmapInImageMode(bmp, title)
+            },
+            onNotify = viewModel::showMessage,
+            onDismiss = { showGallerySheet = false }
+        )
+    }
+
+    inspectedMessagePair?.let { (msg, telemetry) ->
+        MessageInspectorSheet(
+            message = msg,
+            telemetry = telemetry,
+            onNotify = viewModel::showMessage,
+            onDismiss = { inspectedMessagePair = null }
         )
     }
 
@@ -559,6 +764,41 @@ fun StudioWorkspaceScreen(
         )
     }
 
+    sessionToDelete?.let { session ->
+        AlertDialog(
+            onDismissRequest = { sessionToDelete = null },
+            title = { Text("Удалить чат?") },
+            text = {
+                Text(
+                    text = "Чат «${session.title}» и вся история сообщений будут удалены без возможности восстановления.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteSession(session.id)
+                        sessionToDelete = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_session_button")
+                ) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { sessionToDelete = null },
+                    modifier = Modifier.testTag("cancel_delete_session_button")
+                ) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
+
     messageToEdit?.let { msg ->
         EditMessageDialog(
             initialText = msg.text,
@@ -574,7 +814,16 @@ fun StudioWorkspaceScreen(
         AccountProfileDialog(
             user = currentUser,
             themeMode = themeMode,
+            userPreferences = userPreferences,
+            totalSessionsCount = (sessionsState as? CloudUiState.Success)?.data?.size ?: 0,
+            activeMessagesCount = (messagesState as? CloudUiState.Success)?.data?.size ?: 0,
+            mediaCacheSizeBytes = mediaCacheSizeBytes,
             onChangeThemeMode = onChangeThemeMode,
+            onChangeTtsSpeed = viewModel::setTtsSpeed,
+            onToggleAutoSpeak = viewModel::setAutoSpeakReplies,
+            onToggleHaptics = viewModel::setHapticsEnabled,
+            onToggleCompactDensity = viewModel::setCompactDensity,
+            onClearMediaCache = viewModel::clearMediaCache,
             onSignOut = {
                 showAccountDialog = false
                 signOutFromStudio(credentialManager, scope)
@@ -591,6 +840,7 @@ private fun StudioMainScaffold(
     isExpandedLayout: Boolean,
     currentUser: FirebaseUser?,
     workspaceConfig: StudioWorkspaceConfig,
+    userPreferences: StudioUserPreferences,
     messagesState: CloudUiState<List<ChatMessage>>,
     generationState: GenerationUiState,
     compareState: CompareSessionState?,
@@ -603,33 +853,53 @@ private fun StudioMainScaffold(
     messageTelemetry: Map<String, MessageTelemetry>,
     promptTokenCount: Int?,
     isCountingTokens: Boolean,
+    isEnhancingPrompt: Boolean,
+    canUndoPromptEnhance: Boolean,
+    inChatSearchOpen: Boolean,
+    inChatSearchQuery: String,
     snackbarHostState: SnackbarHostState,
     onOpenDrawer: () -> Unit,
     onNewChat: () -> Unit,
+    onToggleInChatSearch: () -> Unit,
+    onInChatSearchChange: (String) -> Unit,
     onSelectModel: (StudioModelOption) -> Unit,
     onSelectCompareModel: (StudioModelOption) -> Unit,
     onSelectRunMode: (StudioRunMode) -> Unit,
     onSelectImageModel: (StudioImageModelOption) -> Unit,
     onSelectAspectRatio: (StudioAspectRatio) -> Unit,
     onSelectImageResolution: (StudioImageResolution) -> Unit,
+    onSelectImageStyle: (StudioImageStylePreset) -> Unit,
     onToggleGoogleSearch: (Boolean) -> Unit,
     onToggleUrlContext: (Boolean) -> Unit,
     onToggleCodeExecution: (Boolean) -> Unit,
+    onToggleFunctionCalling: (Boolean) -> Unit,
     onOpenSchemaBuilder: () -> Unit,
+    onOpenFewShotSheet: () -> Unit,
+    onOpenFunctionsSheet: () -> Unit,
+    onOpenGallery: () -> Unit,
     onOpenCodeExport: () -> Unit,
     onExportChatMarkdown: () -> Unit,
+    onShareChatMarkdown: () -> Unit,
     onOpenRunSettings: () -> Unit,
     onOpenAccount: () -> Unit,
+    onOpenPreview: () -> Unit,
     onStarterCardClick: (StarterPromptCard) -> Unit,
     onPromptChange: (String) -> Unit,
+    onUpdatePromptVariable: (String, String) -> Unit,
+    onEnhancePrompt: () -> Unit,
+    onUndoEnhancePrompt: () -> Unit,
     onCountTokens: () -> Unit,
     onSendPrompt: () -> Unit,
     onStopGeneration: () -> Unit,
     onRegenerate: () -> Unit,
     onEditUserMessage: (ChatMessage) -> Unit,
     onDeleteMessage: (ChatMessage) -> Unit,
+    onForkFromMessage: (ChatMessage) -> Unit,
+    onInspectMessage: (ChatMessage, MessageTelemetry?) -> Unit,
+    onQuickFollowUp: (QuickFollowUpAction) -> Unit,
     onChooseCompareCandidate: (CompareCandidateState) -> Unit,
     onDismissCompare: () -> Unit,
+    onRetryError: () -> Unit,
     onDismissGenError: () -> Unit,
     onToggleSpeakMessage: (messageId: String, text: String) -> Unit,
     onOpenImage: (FullscreenImagePayload) -> Unit,
@@ -649,6 +919,11 @@ private fun StudioMainScaffold(
     var aspectMenuExpanded by remember { mutableStateOf(false) }
     var resolutionMenuExpanded by remember { mutableStateOf(false) }
     var overflowMenuExpanded by remember { mutableStateOf(false) }
+    val rawMessages = (messagesState as? CloudUiState.Success)?.data.orEmpty()
+    val hasLiveArtifact = remember(rawMessages) {
+        PreviewArtifactExtractor.extractLatestFromMessages(rawMessages) != null
+    }
+    val previewAurora = rememberGeminiAuroraBrush(active = hasLiveArtifact, alpha = 0.8f)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -726,6 +1001,43 @@ private fun StudioMainScaffold(
                             expanded = modelDropdownExpanded,
                             onDismissRequest = { modelDropdownExpanded = false }
                         ) {
+                            if (workspaceConfig.runMode == StudioRunMode.IMAGE_GEN) {
+                                StudioImageModelOption.entries.forEach { imgOpt ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = imgOpt.displayName,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontWeight = if (imgOpt == workspaceConfig.imageModel) {
+                                                            FontWeight.SemiBold
+                                                        } else FontWeight.Normal
+                                                    )
+                                                )
+                                                Text(
+                                                    text = imgOpt.modelId,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = {
+                                            if (imgOpt == workspaceConfig.imageModel) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            onSelectImageModel(imgOpt)
+                                            modelDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
                             StudioModelOption.entries.forEach { option ->
                                 DropdownMenuItem(
                                     text = {
@@ -733,7 +1045,7 @@ private fun StudioMainScaffold(
                                             Text(
                                                 text = option.displayName,
                                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                                    fontWeight = if (option == workspaceConfig.model) {
+                                                    fontWeight = if (option == workspaceConfig.model && workspaceConfig.runMode != StudioRunMode.IMAGE_GEN) {
                                                         FontWeight.SemiBold
                                                     } else FontWeight.Normal
                                                 )
@@ -767,14 +1079,93 @@ private fun StudioMainScaffold(
                     }
                 },
                 actions = {
+                    Surface(
+                        onClick = onOpenPreview,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (hasLiveArtifact) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            brush = if (hasLiveArtifact) {
+                                previewAurora
+                            } else {
+                                androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        ),
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .expressivePress()
+                            .testTag("open_preview_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (hasLiveArtifact) {
+                                GeminiPulseDot(color = GeminiEmerald, size = 6.dp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Visibility,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = "Превью",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (hasLiveArtifact) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
+                    }
                     if (!isCompactWidth) {
+                        IconButton(
+                            onClick = onToggleInChatSearch,
+                            modifier = Modifier.testTag("in_chat_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Поиск по текущему чату",
+                                tint = if (inChatSearchOpen) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenGallery,
+                            modifier = Modifier.testTag("open_gallery_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PhotoLibrary,
+                                contentDescription = "Галерея медиафайлов"
+                            )
+                        }
+                        IconButton(
+                            onClick = onShareChatMarkdown,
+                            modifier = Modifier.testTag("share_chat_markdown_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = "Поделиться диалогом (.md)"
+                            )
+                        }
                         IconButton(
                             onClick = onExportChatMarkdown,
                             modifier = Modifier.testTag("export_markdown_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Download,
-                                contentDescription = "Экспорт чата в Markdown"
+                                contentDescription = "Скопировать чат в Markdown"
                             )
                         }
                         IconButton(
@@ -807,7 +1198,10 @@ private fun StudioMainScaffold(
                     }
                     if (isCompactWidth) {
                         Box {
-                            IconButton(onClick = { overflowMenuExpanded = true }) {
+                            IconButton(
+                                onClick = { overflowMenuExpanded = true },
+                                modifier = Modifier.testTag("topbar_overflow_button")
+                            ) {
                                 Icon(
                                     imageVector = Icons.Outlined.MoreVert,
                                     contentDescription = "Дополнительные действия"
@@ -818,6 +1212,47 @@ private fun StudioMainScaffold(
                                 onDismissRequest = { overflowMenuExpanded = false }
                             ) {
                                 DropdownMenuItem(
+                                    text = { Text("Превью проекта (AI Studio)") },
+                                    leadingIcon = { Icon(Icons.Outlined.Visibility, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuExpanded = false
+                                        onOpenPreview()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (inChatSearchOpen) "Скрыть поиск по чату" else "Поиск в чате") },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                    modifier = Modifier.testTag("in_chat_search_button"),
+                                    onClick = {
+                                        overflowMenuExpanded = false
+                                        onToggleInChatSearch()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Галерея медиафайлов") },
+                                    leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuExpanded = false
+                                        onOpenGallery()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Few-Shot примеры") },
+                                    leadingIcon = { Icon(Icons.Outlined.School, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuExpanded = false
+                                        onOpenFewShotSheet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Функции (Tools)") },
+                                    leadingIcon = { Icon(Icons.Outlined.Functions, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuExpanded = false
+                                        onOpenFunctionsSheet()
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Получить код API") },
                                     leadingIcon = { Icon(Icons.Outlined.Code, contentDescription = null) },
                                     onClick = {
@@ -826,7 +1261,16 @@ private fun StudioMainScaffold(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Экспорт диалога (.md)") },
+                                    text = { Text("Поделиться диалогом (.md)") },
+                                    leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                                    modifier = Modifier.testTag("share_chat_markdown_button"),
+                                    onClick = {
+                                        overflowMenuExpanded = false
+                                        onShareChatMarkdown()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Скопировать диалог (.md)") },
                                     leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
                                     onClick = {
                                         overflowMenuExpanded = false
@@ -874,6 +1318,9 @@ private fun StudioMainScaffold(
         bottomBar = {
             StudioComposerBar(
                 runMode = workspaceConfig.runMode,
+                systemInstruction = workspaceConfig.systemInstruction,
+                imageStylePreset = workspaceConfig.imageStylePreset,
+                promptVariables = workspaceConfig.promptVariables,
                 promptInput = promptInput,
                 pendingAttachments = pendingAttachments,
                 generationState = generationState,
@@ -882,7 +1329,14 @@ private fun StudioMainScaffold(
                 isDictatingSpeech = isDictatingSpeech,
                 promptTokenCount = promptTokenCount,
                 isCountingTokens = isCountingTokens,
+                isEnhancingPrompt = isEnhancingPrompt,
+                canUndoPromptEnhance = canUndoPromptEnhance,
+                hapticsEnabled = userPreferences.hapticsEnabled,
                 onPromptChange = onPromptChange,
+                onSelectImageStyle = onSelectImageStyle,
+                onUpdatePromptVariable = onUpdatePromptVariable,
+                onEnhancePrompt = onEnhancePrompt,
+                onUndoEnhancePrompt = onUndoEnhancePrompt,
                 onCountTokens = onCountTokens,
                 onSend = onSendPrompt,
                 onStop = onStopGeneration,
@@ -910,14 +1364,19 @@ private fun StudioMainScaffold(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 920.dp)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 920.dp)
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                     StudioRunMode.entries.forEach { mode ->
                         FilterChip(
                             selected = workspaceConfig.runMode == mode,
@@ -947,7 +1406,9 @@ private fun StudioMainScaffold(
                                 }
                             },
                             label = { Text(mode.label) },
-                            modifier = Modifier.testTag("mode_chip_${mode.name.lowercase()}")
+                            modifier = Modifier
+                                .expressivePress()
+                                .testTag("mode_chip_${mode.name.lowercase()}")
                         )
                     }
 
@@ -991,6 +1452,42 @@ private fun StudioMainScaffold(
                             label = { Text("Python") },
                             modifier = Modifier.testTag("tool_code_chip")
                         )
+                        if (workspaceConfig.runMode == StudioRunMode.CHAT) {
+                            FilterChip(
+                                selected = workspaceConfig.enableFunctionCalling,
+                                onClick = {
+                                    if (workspaceConfig.enableFunctionCalling) {
+                                        onToggleFunctionCalling(false)
+                                    } else {
+                                        onToggleFunctionCalling(true)
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Functions,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("Функции") },
+                                modifier = Modifier.testTag("tool_functions_chip")
+                            )
+                            val activeFewShot = userPreferences.fewShotExamples.count { it.enabled }
+                            AssistChip(
+                                onClick = onOpenFewShotSheet,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.School,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(if (activeFewShot > 0) "Few-Shot ($activeFewShot)" else "Few-Shot")
+                                },
+                                modifier = Modifier.testTag("open_few_shot_chip")
+                            )
+                        }
                     }
 
                     if (workspaceConfig.runMode == StudioRunMode.COMPARE) {
@@ -1145,6 +1642,7 @@ private fun StudioMainScaffold(
                         }
                     }
                 }
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -1155,29 +1653,115 @@ private fun StudioMainScaffold(
                         .fillMaxWidth()
                         .clickable { onOpenRunSettings() }
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .widthIn(max = 920.dp)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "SYSTEM",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = workspaceConfig.systemInstruction,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .widthIn(max = 920.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "SYSTEM",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = workspaceConfig.systemInstruction,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+
+            val trimmedInChatQuery = inChatSearchQuery.trim()
+            val filteredMessages = remember(rawMessages, trimmedInChatQuery, inChatSearchOpen) {
+                if (!inChatSearchOpen || trimmedInChatQuery.isEmpty()) {
+                    rawMessages
+                } else {
+                    rawMessages.filter { msg ->
+                        msg.text.contains(trimmedInChatQuery, ignoreCase = true) ||
+                            msg.attachments.any { it.name.contains(trimmedInChatQuery, ignoreCase = true) }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = inChatSearchOpen,
+                enter = StudioMotion.panelExpandTransition,
+                exit = StudioMotion.panelCollapseTransition
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = 920.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = inChatSearchQuery,
+                                    onValueChange = onInChatSearchChange,
+                                    placeholder = { Text("Поиск по сообщениям чата…") },
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    },
+                                    trailingIcon = {
+                                        if (inChatSearchQuery.isNotEmpty()) {
+                                            IconButton(
+                                                onClick = { onInChatSearchChange("") },
+                                                modifier = Modifier.testTag("clear_in_chat_search_button")
+                                            ) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "Очистить поиск")
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("in_chat_search_input")
+                                )
+                                if (trimmedInChatQuery.isNotEmpty() && rawMessages.isNotEmpty()) {
+                                    Text(
+                                        text = "${filteredMessages.size}/${rawMessages.size}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onToggleInChatSearch,
+                                    modifier = Modifier.testTag("close_in_chat_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Закрыть поиск по чату"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
 
             Box(
@@ -1210,21 +1794,35 @@ private fun StudioMainScaffold(
                         }
                     }
                     is CloudUiState.Success -> {
-                        val messages = messagesState.data
                         val isBusy = generationState is GenerationUiState.Thinking ||
                             generationState is GenerationUiState.Streaming
-                        if (messages.isEmpty() && !isBusy && compareState == null && generationState !is GenerationUiState.Error) {
+                        if (rawMessages.isEmpty() && !isBusy && compareState == null && generationState !is GenerationUiState.Error) {
                             EmptyStudioWorkspace(
                                 modelOption = workspaceConfig.model,
                                 onStarterCardClick = onStarterCardClick,
-                                onOpenSettings = onOpenRunSettings
+                                onOpenSettings = onOpenRunSettings,
+                                onOpenPreview = onOpenPreview
                             )
+                        } else if (inChatSearchOpen && trimmedInChatQuery.isNotEmpty() && filteredMessages.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "По запросу «$trimmedInChatQuery» ничего не найдено.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         } else {
                             MessageFeed(
-                                messages = messages,
+                                messages = filteredMessages,
                                 generationState = generationState,
                                 compareState = compareState,
                                 isWideLayout = isExpandedLayout,
+                                compactDensity = userPreferences.compactDensity,
                                 speakingMessageId = speakingMessageId,
                                 messageTelemetry = messageTelemetry,
                                 onToggleSpeak = onToggleSpeakMessage,
@@ -1232,8 +1830,12 @@ private fun StudioMainScaffold(
                                 onRegenerate = onRegenerate,
                                 onEditUserMessage = onEditUserMessage,
                                 onDeleteMessage = onDeleteMessage,
+                                onForkFromMessage = onForkFromMessage,
+                                onInspectMessage = onInspectMessage,
+                                onQuickFollowUp = onQuickFollowUp,
                                 onChooseCompareCandidate = onChooseCompareCandidate,
                                 onDismissCompare = onDismissCompare,
+                                onRetryError = onRetryError,
                                 onDismissError = onDismissGenError
                             )
                         }
@@ -1247,6 +1849,9 @@ private fun StudioMainScaffold(
 @Composable
 private fun StudioComposerBar(
     runMode: StudioRunMode,
+    systemInstruction: String,
+    imageStylePreset: StudioImageStylePreset,
+    promptVariables: Map<String, String>,
     promptInput: String,
     pendingAttachments: List<PendingAttachment>,
     generationState: GenerationUiState,
@@ -1255,7 +1860,14 @@ private fun StudioComposerBar(
     isDictatingSpeech: Boolean,
     promptTokenCount: Int?,
     isCountingTokens: Boolean,
+    isEnhancingPrompt: Boolean,
+    canUndoPromptEnhance: Boolean,
+    hapticsEnabled: Boolean,
     onPromptChange: (String) -> Unit,
+    onSelectImageStyle: (StudioImageStylePreset) -> Unit,
+    onUpdatePromptVariable: (String, String) -> Unit,
+    onEnhancePrompt: () -> Unit,
+    onUndoEnhancePrompt: () -> Unit,
     onCountTokens: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -1273,10 +1885,17 @@ private fun StudioComposerBar(
     val isGenerating = generationState is GenerationUiState.Thinking ||
         generationState is GenerationUiState.Streaming
     var attachMenuExpanded by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val detectedVariables = remember(promptInput, systemInstruction) {
+        PromptVariableUtils.extractVariables(promptInput, systemInstruction)
+    }
+
+    val composerAurora = rememberGeminiAuroraBrush(active = isGenerating, alpha = if (isGenerating) 0.7f else 0.16f)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 2.dp,
+        border = if (isGenerating) BorderStroke(1.dp, composerAurora) else null,
         modifier = Modifier
             .fillMaxWidth()
             .imePadding()
@@ -1285,6 +1904,7 @@ private fun StudioComposerBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -1292,7 +1912,61 @@ private fun StudioComposerBar(
                 modifier = Modifier.widthIn(max = 920.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AnimatedVisibility(visible = pendingAttachments.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = runMode == StudioRunMode.IMAGE_GEN,
+                    enter = StudioMotion.panelExpandTransition,
+                    exit = StudioMotion.panelCollapseTransition
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StudioImageStylePreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = imageStylePreset == preset,
+                                onClick = {
+                                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectImageStyle(preset)
+                                },
+                                label = { Text(preset.label) },
+                                modifier = Modifier.testTag("image_style_${preset.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = detectedVariables.isNotEmpty(),
+                    enter = StudioMotion.panelExpandTransition,
+                    exit = StudioMotion.panelCollapseTransition
+                ) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(detectedVariables, key = { it }) { varName ->
+                            OutlinedTextField(
+                                value = promptVariables[varName].orEmpty(),
+                                onValueChange = { onUpdatePromptVariable(varName, it) },
+                                label = { Text("{{$varName}}") },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .widthIn(min = 132.dp, max = 210.dp)
+                                    .testTag("prompt_var_$varName")
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = pendingAttachments.isNotEmpty(),
+                    enter = StudioMotion.panelExpandTransition,
+                    exit = StudioMotion.panelCollapseTransition
+                ) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1349,7 +2023,11 @@ private fun StudioComposerBar(
                     }
                 }
 
-                AnimatedVisibility(visible = isDictatingSpeech) {
+                AnimatedVisibility(
+                    visible = isDictatingSpeech,
+                    enter = StudioMotion.panelExpandTransition,
+                    exit = StudioMotion.panelCollapseTransition
+                ) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -1383,7 +2061,11 @@ private fun StudioComposerBar(
                     }
                 }
 
-                AnimatedVisibility(visible = isRecordingAudio) {
+                AnimatedVisibility(
+                    visible = isRecordingAudio,
+                    enter = StudioMotion.panelExpandTransition,
+                    exit = StudioMotion.panelCollapseTransition
+                ) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -1566,69 +2248,188 @@ private fun StudioComposerBar(
                             canSend -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         },
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .expressivePress(enabled = isGenerating || canSend)
                     ) {
                         IconButton(
-                            onClick = { if (isGenerating) onStop() else onSend() },
+                            onClick = {
+                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (isGenerating) onStop() else onSend()
+                            },
                             enabled = isGenerating || canSend,
                             modifier = Modifier.testTag("send_prompt_button")
                         ) {
-                            Icon(
-                                imageVector = if (isGenerating) {
-                                    Icons.Outlined.Stop
-                                } else {
-                                    Icons.AutoMirrored.Outlined.Send
+                            AnimatedContent(
+                                targetState = isGenerating,
+                                transitionSpec = {
+                                    (fadeIn() + scaleIn(initialScale = 0.72f, animationSpec = StudioMotion.snappySpring()))
+                                        .togetherWith(fadeOut() + scaleOut(targetScale = 0.72f))
                                 },
-                                contentDescription = if (isGenerating) "Остановить генерацию" else "Отправить",
-                                tint = when {
-                                    isGenerating -> MaterialTheme.colorScheme.onErrorContainer
-                                    canSend -> MaterialTheme.colorScheme.onPrimary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
+                                label = "sendStopMorph"
+                            ) { generating ->
+                                Icon(
+                                    imageVector = if (generating) {
+                                        Icons.Outlined.Stop
+                                    } else {
+                                        Icons.AutoMirrored.Outlined.Send
+                                    },
+                                    contentDescription = if (generating) "Остановить генерацию" else "Отправить",
+                                    tint = when {
+                                        generating -> MaterialTheme.colorScheme.onErrorContainer
+                                        canSend -> MaterialTheme.colorScheme.onPrimary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
                         }
                     }
                 }
 
-                // Live prompt token counter footer
-                if (runMode != StudioRunMode.IMAGE_GEN && (promptInput.isNotBlank() || pendingAttachments.isNotEmpty() || promptTokenCount != null)) {
+                // Composer utility footer: AI Prompt Enhancer, Undo, Clear, Live Token Counter
+                val showFooter = promptInput.isNotBlank() ||
+                    pendingAttachments.isNotEmpty() ||
+                    promptTokenCount != null ||
+                    canUndoPromptEnhance
+                if (showFooter) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
-                                .clickable(enabled = !isCountingTokens && !isGenerating) { onCountTokens() }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (isCountingTokens) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(12.dp),
-                                        strokeWidth = 1.5.dp
-                                    )
-                                    Text(
-                                        text = "Подсчет токенов…",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    Text(
-                                        text = if (promptTokenCount != null) {
-                                            "$promptTokenCount токенов (с учетом контекста)"
+                            if (promptInput.isNotBlank()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable(enabled = !isEnhancingPrompt && !isGenerating) {
+                                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onEnhancePrompt()
+                                        }
+                                        .testTag("enhance_prompt_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        if (isEnhancingPrompt) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(12.dp),
+                                                strokeWidth = 1.5.dp
+                                            )
+                                            Text(
+                                                text = "Улучшаю…",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
                                         } else {
-                                            "Посчитать токены"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                            Icon(
+                                                imageVector = Icons.Outlined.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = "Улучшить AI",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (canUndoPromptEnhance) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable { onUndoEnhancePrompt() }
+                                        .testTag("undo_enhance_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Undo,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(13.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Отменить",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            if (promptInput.isNotBlank()) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable { onPromptChange("") }
+                                        .testTag("clear_prompt_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Очистить",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (runMode != StudioRunMode.IMAGE_GEN && (promptInput.isNotBlank() || pendingAttachments.isNotEmpty() || promptTokenCount != null)) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable(enabled = !isCountingTokens && !isGenerating) { onCountTokens() }
+                                    .testTag("count_tokens_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (isCountingTokens) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.5.dp
+                                        )
+                                        Text(
+                                            text = "Токены…",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (promptTokenCount != null) {
+                                                "$promptTokenCount tok"
+                                            } else {
+                                                "Токены"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1679,22 +2480,28 @@ private fun PendingImageThumbnailChip(
                 }
             }
         }
-        Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.72f),
+        Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(3.dp)
-                .size(22.dp)
-                .clip(CircleShape)
+                .minimumInteractiveComponentSize()
                 .clickable(onClick = onRemove)
+                .testTag("remove_pending_image_${attachment.id}"),
+            contentAlignment = Alignment.TopEnd
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = "Удалить изображение",
-                tint = Color.White,
-                modifier = Modifier.padding(3.dp)
-            )
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .padding(3.dp)
+                    .size(22.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Удалить изображение",
+                    tint = Color.White,
+                    modifier = Modifier.padding(3.dp)
+                )
+            }
         }
     }
 }

@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable/ic_studio_mark.png" width="104" height="104" alt="AI Studio Icon" />
+<img src="app/src/main/res/drawable/ic_studio_mark.png" width="104" height="104" alt="AI Studio Minimalist Icon" />
 
-# AI Studio for Android
+# AI Studio Mobile
 
 **Нативный мобильный клиент Google AI Studio на Kotlin и Jetpack Compose**
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-M3%20Expressive-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Android API](https://img.shields.io/badge/API-24%2B%20(Target%2036)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![Firebase AI Logic](https://img.shields.io/badge/Firebase-AI%20Logic%20%26%20Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com)
 
-Полнофункциональное рабочее пространство для работы с моделями **Gemini** и **Nano Banana 2.1**: потоковый чат, мультимодальные вложения, генерация изображений, строгий JSON по схеме, экспорт кода и облачная синхронизация через Google-аккаунт.
+Полнофункциональное мобильное рабочее пространство Google AI Studio для моделей **Gemini** и **Nano Banana**: потоковый чат с рассуждениями, **Live Preview** проектов и HTML/SVG, **Сравнение A/B**, инструменты (`Google Search`, `URL Context`, `Python`, `Function Calling`), генерация 1K–4K изображений, конструктор JSON-схем, экспорт кода и облачная синхронизация с Google-аккаунтом.
 
 </div>
 
@@ -23,39 +23,38 @@
 <tr>
 <td width="50%" valign="top">
 
-### Чат и студия промптов
-- Выбор моделей **Gemini 4 Hydrogen**, **4 Argon**, **3.8 Flash** и **3.5 Flash-Lite**
-- Настройка **System Instructions**, **Temperature** (`0.0 – 2.0`) и **Thinking Level** (`MINIMAL` / `LOW` / `MEDIUM` / `HIGH`)
-- Потоковая генерация с замером времени ответа и автоматическим фоллбэком на `gemini-3.5-flash-lite`
-- Встроенные и пользовательские облачные пресеты
+### Чат, Compare A/B и Reasoning
+- Модели **Gemini 4 Hydrogen**, **4 Argon**, **3.8 Flash** и **3.5 Flash-Lite**
+- Режим **Сравнить A/B**: одновременный запуск и сравнение двух моделей бок о бок
+- Настройка **System Instructions**, **Temperature**, **Top-P**, **Max Tokens**, **Stop Sequences**, **Safety Presets** и **Thinking Level** (с раскрывающимся ходом мыслей)
+- Динамические **переменные промпта** (`{{var}}`), **Few-Shot** примеры, **AI-улучшение промпта** с отменой, живой подсчет токенов и ветвление чата (**Fork**)
 
 </td>
 <td width="50%" valign="top">
 
-### Изображения AI (Nano Banana 2.1)
-- Генерация по тексту и редактирование прикрепленных фото (`image-to-image`)
-- Выбор соотношения сторон: `1:1`, `16:9`, `9:16`, `4:3`, `3:4`
-- Миниатюры в сообщениях и полноэкранный просмотр
-- Сохранение в Галерею (`MediaStore`), кнопка «Поделиться» (`FileProvider`) и быстрая повторная правка AI
+### Инструменты и AI Studio Live Preview
+- **Live Preview проекта**: встроенный просмотр активной конфигурации и безопасный `WebView`-рендер для **HTML / CSS / JS / SVG** прямо из чата (режимы **Телефон 360dp** и **Полный экран**)
+- **Google Search Grounding** с кликабельными источниками, **URL Context** и встроенное **выполнение Python-кода**
+- **Function Calling**: встроенные и пользовательские функции (JSON-схема аргументов + трассировка вызовов в ответах)
+- Инспектор каждого сообщения (**Raw**, телеметрия, токены, латентность)
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-### Структурированный JSON и код
-- Принудительный JSON-вывод (`responseMimeType = "application/json"`) по строгому контракту
-- Визуальный конструктор схемы полей (`string`, `integer`, `number`, `boolean`, `array<string>`) и готовые шаблоны
-- Экспорт текущей конфигурации промпта в **Kotlin**, **Python** и **cURL** в один клик
+### Изображения AI (Nano Banana 2.1 / Pro / Lite)
+- Генерация по тексту и мультимодальная правка фото (`image-to-image`)
+- Настройка соотношения сторон (`1:1`, `16:9`, `9:16`, `4:3`, `3:4`), разрешения (**1K / 2K / 4K**) и пресетов стиля
+- Встроенная **Галерея медиафайлов**, полноэкранный просмотр, сохранение (`MediaStore`) и отправка
 
 </td>
 <td width="50%" valign="top">
 
-### Голос, Markdown и облако
-- Живая голосовая диктовка (`SpeechRecognizer`) и запись аудиозаметок прямо в чат
-- Озвучивание ответов модели (`TextToSpeech`, автоопределение RU / EN)
-- Подсветка синтаксиса кода, GFM-таблицы, цитаты и списки
-- Вход через Google (`CredentialManager`) и синхронизация истории в **Cloud Firestore**
+### Структурированный JSON, голос и облако
+- Принудительный JSON-вывод по визуальному **Конструктору схем** (`string`, `integer`, `number`, `boolean`, `array`) и готовым шаблонам
+- Экспорт конфигурации в **Kotlin**, **Python**, **JavaScript (`@google/genai`)** и **cURL**
+- Голосовая диктовка (`SpeechRecognizer`), аудиозаметки, озвучка (`TextToSpeech`), поиск по чатам и синхронизация с **Cloud Firestore**
 
 </td>
 </tr>
@@ -65,19 +64,20 @@
 
 ## Поддерживаемые модели и режимы
 
-| Режим | Модель | Назначение |
+| Режим | Модели | Назначение |
 | :--- | :--- | :--- |
-| **Чат** | `gemini-4-hydrogen` / `3.8-flash` / `4-argon` / `3.5-flash-lite` | Потоковый диалог, код, анализ фото, PDF, текста и аудио |
-| **JSON** | Любая текстовая модель Gemini | Гарантированный валидный JSON по пользовательской схеме |
-| **Фото AI** | `gemini-nano-banana-2.1` | Генерация изображений и мультимодальная правка фото |
+| **Чат** | `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` | Потоковый диалог, Think-шаги, Tools, HTML/SVG-превью и мультимодальные файлы |
+| **Сравнить A/B** | Любая пара моделей Gemini | Параллельная генерация и выбор лучшего ответа в историю |
+| **JSON** | Любая текстовая модель Gemini | Строгий `application/json` по пользовательской схеме |
+| **Фото AI** | `gemini-nano-banana-2.1`, `gemini-3-pro-image`, `gemini-3.1-flash-lite-image` | Генерация 1K–4K изображений и редактирование фото со стилевыми пресетами |
 
 ---
 
-## Технологический стек
+## Дизайн и анимации
 
-- **UI и дизайн:** Jetpack Compose, Material Design 3, Edge-to-Edge, адаптивная верстка (`ModalNavigationDrawer` / постоянный сайдбар для планшетов `>= 840dp`), светлая / темная / системная темы, шрифты `Plus Jakarta Sans` и `JetBrains Mono`.
-- **AI и бэкенд:** Firebase AI Logic (`Firebase.ai`), Firebase App Check, Cloud Firestore (именованная база), Firebase Auth + Jetpack `CredentialManager` (Google Sign-In).
-- **Медиа и система:** Android Photo Picker (`PickVisualMedia`), `MediaRecorder`, `SpeechRecognizer`, `TextToSpeech`, DataStore Preferences, Coil, локальный кеш изображений с `FileProvider` и `MediaStore`.
+- **Минималистичная адаптивная иконка** с чистой геометрической искрой на глубоком фоне `#090D18`.
+- **Android 17 / Material 3 Expressive Motion (`MotionTokens.kt`)**: физические пружины (`spring`), тактильный отклик кнопок (`expressivePress`), поочередное появление карточек, морфинг кнопок и экранов, вращающиеся шевроны, анимированные градиентные рамки **Gemini Aurora** и пульсирующие индикаторы генерации.
+- **Адаптивность:** телефоны, складные устройства и планшеты (постоянный сайдбар от `840dp` и инспектор параметров от `1120dp`, светлая / темная / системная темы, шрифты `Plus Jakarta Sans` и `JetBrains Mono`).
 
 ---
 
@@ -85,64 +85,73 @@
 
 ```text
 app/src/main/java/com/example/
-├── MainActivity.kt                  # App Check, edge-to-edge, тема и роутинг Auth / Workspace
+├── MainActivity.kt                         # App Check, Edge-to-Edge, тема и роутинг Auth / Workspace
 ├── auth/
-│   └── GoogleAuthHelper.kt          # Google Sign-In (CredentialManager) и выход с очисткой учетных данных
+│   └── GoogleAuthHelper.kt                 # Google Sign-In (CredentialManager), диагностика SHA-1 и выход
 ├── security/
-│   └── AppCheckInitializer.kt       # Инициализация Firebase App Check (Debug / Play Integrity / reCAPTCHA)
+│   └── AppCheckInitializer.kt              # Инициализация Firebase App Check
 ├── model/
-│   └── StudioModels.kt              # Модели данных, конфигурации режимов, JSON-схемы и пресеты
+│   └── StudioModels.kt                     # Модели, конфигурации, JSON-схемы, Tools, переменные и пресеты
 ├── data/
-│   ├── GeminiStudioRepository.kt    # Потоковый чат, Structured JSON и генерация фото Nano Banana 2.1
-│   ├── StudioCloudRepository.kt     # Синхронизация сессий, сообщений и пресетов с Cloud Firestore
-│   ├── CodeSnippetGenerator.kt      # Генерация сниппетов Kotlin / Python / cURL
-│   ├── ThemePreferencesRepository.kt# Хранение выбранной темы в DataStore
-│   └── FirestoreErrorHandler.kt     # Диагностика и обработка ошибок Firestore
+│   ├── GeminiStudioRepository.kt           # Streaming Gemini, Structured JSON, Tools, Token Counter и Imagen
+│   ├── StudioCloudRepository.kt            # Синхронизация сессий, сообщений, настроек и пресетов в Firestore
+│   ├── StudioToolsEngine.kt                # Движок встроенных и пользовательских Function Calling инструментов
+│   ├── CodeSnippetGenerator.kt             # Экспорт кода: Kotlin, Python, JS (@google/genai), cURL
+│   ├── ThemePreferencesRepository.kt       # DataStore настроек интерфейса, TTS и пресетов
+│   └── FirestoreErrorHandler.kt            # Диагностика и перевод ошибок Firestore
 ├── media/
-│   ├── AttachmentLoader.kt          # Чтение фото, документов, аудио и запись голоса
-│   ├── LocalMediaCache.kt           # Кеширование картинок, экспорт в Галерею и Share Intent
-│   └── SpeechAndTtsHelper.kt        # Диктовка SpeechRecognizer и синтез речи TextToSpeech
+│   ├── AttachmentLoader.kt                 # Фото, документы (PDF/TXT/CSV/JSON), аудио и запись голоса
+│   ├── LocalMediaCache.kt                  # Локальный кеш изображений, экспорт в Галерею и Share
+│   └── SpeechAndTtsHelper.kt               # Распознавание речи (SpeechRecognizer) и синтез речи (TextToSpeech)
 └── ui/
-    ├── AuthScreen.kt                # Минималистичный экран входа через Google
-    ├── StudioWorkspaceScreen.kt     # Основное рабочее пространство, переключатель режимов и композер
-    ├── StudioMessageComponents.kt   # Лента сообщений, миниатюры фото, озвучивание и стартовые карточки
-    ├── StudioSidebar.kt             # История чатов с поиском, готовые и облачные пресеты
-    ├── StudioDialogsAndSheets.kt    # Параметры запуска, профили и диалоги
-    ├── StudioExtraSheets.kt         # Экспорт кода, конструктор JSON-схемы и полноэкранный просмотр фото
-    ├── MarkdownRenderer.kt          # Подсветка синтаксиса кода, таблицы, цитаты и списки
-    └── StudioViewModel.kt           # Состояние рабочего пространства и управление потоками
+    ├── theme/                              # Color.kt, Theme.kt, Type.kt и MotionTokens.kt
+    ├── AuthScreen.kt                       # Экран входа Google с диагностикой SHA-1 и живой анимацией
+    ├── StudioWorkspaceScreen.kt            # Основное рабочее пространство, режимы и композер
+    ├── StudioPreviewSheet.kt               # AI Studio Live Preview (Обзор проекта, WebView HTML/SVG, Код)
+    ├── StudioMessageComponents.kt          # Лента сообщений, Compare A/B, Think-шаги, Tools и стартовые карточки
+    ├── StudioSidebar.kt                    # Сайдбар истории чатов, закрепление, поиск и пресеты
+    ├── StudioDialogsAndSheets.kt           # Панель параметров запуска, аккаунт, переименование и диалоги
+    ├── StudioPowerSheets.kt                # Few-Shot примеры и конструктор Function Calling
+    ├── StudioExtraSheets.kt                # Экспорт кода API, JSON Schema Builder и просмотр фото
+    ├── StudioGalleryAndInspectorSheets.kt  # Медиагалерея и Raw-инспектор ответа модели
+    ├── MarkdownRenderer.kt                 # Подсветка кода с кнопкой Live Preview, таблицы GFM и цитаты
+    └── StudioViewModel.kt                  # Состояние студии, очереди генерации и синхронизации
 ```
 
 ---
 
-## Запуск и сборка
+## Сборка и настройка GitHub Actions
 
-### Требования
-- Android Studio (рекомендуется актуальная версия с поддержкой AGP 9.1 / Kotlin 2.4)
-- Android SDK 36 (минимальная версия Android 7.0 / API 24)
-- Настроенный проект Firebase с включенными **Firebase AI Logic**, **Cloud Firestore** и **Authentication (Google)**
+### Секреты репозитория (GitHub → Settings → Secrets and variables → Actions)
 
-### Шаги установки
-1. Клонируйте репозиторий и откройте проект в Android Studio.
-2. Поместите актуальный `google-services.json` в каталог `app/` (и убедитесь, что указан SHA-1 сертификата).
-3. Соберите debug-версию:
-   ```bash
-   ./gradlew assembleDebug
-   ```
-4. Проверьте правила безопасности Firestore (требуется Node.js и Firebase Emulator):
-   ```bash
-   firebase emulators:exec --only firestore "node --test firestore.test.js"
-   ```
+Workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) автоматически собирает **Debug APK** на каждом `push` / `pull_request`. Чтобы вход через Google работал в APK, собранном на серверах GitHub, добавьте секрет:
 
-### Автоматическая сборка APK на GitHub (Actions)
-В репозитории настроен workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml):
-- При каждом `push` в любую ветку, `pull_request` или ручном запуске во вкладке **Actions → Build Android APK** GitHub автоматически восстанавливает `debug.keystore`, собирает `AI-Studio-Android.apk` и сохраняет его в **Artifacts**.
-- При создании тега версии (`git tag v1.0.0 && git push origin v1.0.0`) или запуске вручную с флагом `create_release` готовый `AI-Studio-Android.apk` автоматически публикуется во вкладке **Releases**.
+| Секрет | Обязательность | Описание |
+| :--- | :--- | :--- |
+| `DEBUG_KEYSTORE_BASE64` | **Рекомендуется** | Содержимое файла `debug.keystore.base64` (в одну строку Base64). Гарантирует подпись APK с зарегистрированным в Firebase SHA-1 (`7D:D1:B7:FF:76:59:6F:39:2E:A7:C4:AC:82:66:BB:A5:99:5D:47:D7`). Без него GitHub сгенерирует временный ключ с другим SHA-1, и Google Sign-In не пройдет. |
+| `GOOGLE_SERVICES_JSON` | Опционально | Содержимое `app/google-services.json`. Используется автоматически, если файл `app/google-services.json` не закоммичен в репозиторий. |
+
+> [!NOTE]
+> API-ключ `GEMINI_API_KEY` и пароли release-хранилища (`STORE_PASSWORD`, `KEY_PASSWORD`) для сборки Debug APK не требуются: доступ к Gemini работает через **Firebase AI Logic** и **App Check**.
+
+### Локальная сборка и тесты
+
+```bash
+# Сборка Debug APK
+./gradlew assembleDebug
+
+# Модульные тесты бизнес-логики, парсеров и превью
+./gradlew :app:testDebugUnitTest --tests com.example.StudioLogicUnitTest --tests com.example.ExampleUnitTest
+
+# Тесты правил безопасности Cloud Firestore (требуется Firebase Emulator)
+firebase emulators:exec --only firestore "node --test firestore.test.js"
+```
 
 ---
 
 ## Приватность и безопасность
 
-- **Без API-ключей в клиенте:** доступ к моделям Gemini работает через **Firebase AI Logic** и защищен **App Check**.
-- **Минимум разрешений:** выбор фото работает через системный **Photo Picker** без разрешений на чтение всей галереи; `RECORD_AUDIO` запрашивается только по действию пользователя для диктовки или голосовой заметки.
-- **Изоляция данных в Firestore:** правила `firestore.rules` реализуют модель zero-trust — чтение и запись сессий, сообщений и пресетов доступны строго владельцу (`request.auth.uid == userId`) с валидацией типов и размеров полей.
+- **Без API-ключей Gemini в клиенте:** все запросы к ИИ проходят через **Firebase AI Logic** под защитой **Firebase App Check**.
+- **Безопасный Live Preview:** встроенный `WebView` работает в изолированном режиме без доступа к локальным файлам (`allowFileAccess = false`, `allowContentAccess = false`, блокировка mixed-content).
+- **Минимум разрешений:** выбор фото работает через системный **Photo Picker**; разрешение `RECORD_AUDIO` запрашивается только при диктовке или записи голоса.
+- **Zero-trust в Firestore:** правила `firestore.rules` ограничивают чтение и запись строго владельцем (`request.auth.uid == userId`).

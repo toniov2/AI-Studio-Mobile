@@ -12,24 +12,32 @@ import com.example.data.GeminiStudioRepository
 import com.example.data.StreamEvent
 import com.example.data.StudioCloudRepository
 import com.example.data.StudioInferenceParams
+import com.example.data.StudioUserPreferences
+import com.example.data.ThemePreferencesRepository
 import com.example.media.AttachmentLoader
 import com.example.media.AudioRecorderController
 import com.example.media.LocalMediaCache
 import com.example.media.SpeechDictationController
 import com.example.media.StudioTtsController
 import com.example.model.AttachmentKind
+import com.example.model.BuiltinToolId
 import com.example.model.ChatMessage
 import com.example.model.ChatSession
+import com.example.model.CustomFunctionDef
 import com.example.model.DEFAULT_JSON_SCHEMA_TEMPLATES
+import com.example.model.FewShotExample
 import com.example.model.JsonSchemaField
 import com.example.model.JsonSchemaTemplate
 import com.example.model.MessageTelemetry
 import com.example.model.PendingAttachment
 import com.example.model.PromptPreset
+import com.example.model.PromptVariableUtils
+import com.example.model.QuickFollowUpAction
 import com.example.model.StarterPromptCard
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
+import com.example.model.StudioImageStylePreset
 import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
 import com.example.model.StudioSafetyPreset
@@ -42,6 +50,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -109,17 +118,26 @@ data class StudioWorkspaceConfig(
     val imageModel: StudioImageModelOption = StudioImageModelOption.NANO_BANANA_2_1,
     val aspectRatio: StudioAspectRatio = StudioAspectRatio.SQUARE_1_1,
     val imageResolution: StudioImageResolution = StudioImageResolution.RES_1K,
+    val imageStylePreset: StudioImageStylePreset = StudioImageStylePreset.NONE,
+    val imageNegativeHint: String = "",
     val schemaFields: List<JsonSchemaField> = DEFAULT_JSON_SCHEMA_TEMPLATES.first().fields,
     val enableGoogleSearch: Boolean = false,
     val enableUrlContext: Boolean = false,
     val enableCodeExecution: Boolean = false,
-    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD
+    val enableFunctionCalling: Boolean = false,
+    val enabledBuiltinTools: Set<BuiltinToolId> = BuiltinToolId.entries.toSet(),
+    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD,
+    val promptVariables: Map<String, String> = emptyMap()
 ) {
     fun parsedStopSequences(): List<String> =
         stopSequencesInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(5)
 
-    fun toInferenceParams(overrideModel: StudioModelOption = model): StudioInferenceParams =
-        StudioInferenceParams(
+    fun toInferenceParams(
+        overrideModel: StudioModelOption = model,
+        prefs: StudioUserPreferences = StudioUserPreferences()
+    ): StudioInferenceParams {
+        val resolvedSystem = PromptVariableUtils.substituteVariables(systemInstruction, promptVariables)
+        return StudioInferenceParams(
             model = overrideModel,
             thinkingLevel = overrideModel.coerceThinkingLevel(thinkingLevel),
             includeThoughts = includeThoughts,
@@ -127,14 +145,19 @@ data class StudioWorkspaceConfig(
             topP = topP,
             maxOutputTokens = maxOutputTokens,
             stopSequences = parsedStopSequences(),
-            systemInstruction = systemInstruction,
+            systemInstruction = resolvedSystem,
             enableGoogleSearch = enableGoogleSearch,
             enableUrlContext = enableUrlContext,
             enableCodeExecution = enableCodeExecution,
+            enableFunctionCalling = enableFunctionCalling,
+            enabledBuiltinTools = enabledBuiltinTools,
+            customFunctions = prefs.customFunctions,
+            fewShotExamples = prefs.fewShotExamples,
             safetyPreset = safetyPreset
         )
+    }
 
-    fun toCodeExportConfig(): CodeExportConfig = CodeExportConfig(
+    fun toCodeExportConfig(prefs: StudioUserPreferences = StudioUserPreferences()): CodeExportConfig = CodeExportConfig(
         model = model,
         thinkingLevel = thinkingLevel,
         includeThoughts = includeThoughts,
@@ -150,7 +173,11 @@ data class StudioWorkspaceConfig(
         imageResolution = imageResolution,
         enableGoogleSearch = enableGoogleSearch,
         enableUrlContext = enableUrlContext,
-        enableCodeExecution = enableCodeExecution
+        enableCodeExecution = enableCodeExecution,
+        enableFunctionCalling = enableFunctionCalling,
+        fewShotExamples = prefs.fewShotExamples,
+        imageStylePreset = imageStylePreset,
+        safetyPreset = safetyPreset
     )
 }
 
@@ -159,11 +186,19 @@ class StudioViewModel(
     private val appContext: Context,
     private val cloudRepository: StudioCloudRepository,
     private val geminiRepository: GeminiStudioRepository,
+    private val prefsRepository: ThemePreferencesRepository,
     val currentUserId: String
 ) : ViewModel() {
 
     private val speechDictationController = SpeechDictationController(appContext.applicationContext)
     private val ttsController = StudioTtsController(appContext.applicationContext)
+
+    val userPreferences: StateFlow<StudioUserPreferences> = prefsRepository.userPreferences
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = StudioUserPreferences()
+        )
 
     private val _activeSessionId = MutableStateFlow<String?>(null)
     val activeSessionId: StateFlow<String?> = _activeSessionId.asStateFlow()
@@ -209,12 +244,29 @@ class StudioViewModel(
     private val _isCountingTokens = MutableStateFlow(false)
     val isCountingTokens: StateFlow<Boolean> = _isCountingTokens.asStateFlow()
 
+    private val _isEnhancingPrompt = MutableStateFlow(false)
+    val isEnhancingPrompt: StateFlow<Boolean> = _isEnhancingPrompt.asStateFlow()
+
+    private val _previousDraftBeforeEnhance = MutableStateFlow<String?>(null)
+    val canUndoPromptEnhance: StateFlow<Boolean> = _previousDraftBeforeEnhance
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
+    private val _mediaCacheSizeBytes = MutableStateFlow(0L)
+    val mediaCacheSizeBytes: StateFlow<Long> = _mediaCacheSizeBytes.asStateFlow()
+
     private var activeGenerationJob: Job? = null
     private var persistSettingsJob: Job? = null
     private var recordingTimerJob: Job? = null
     private var audioRecorderController: AudioRecorderController? = null
     private var pendingCameraUri: Uri? = null
     private var pendingCameraFile: File? = null
+    private var lastRetryablePrompt: String = ""
+    private var lastRetryableAttachments: List<PendingAttachment> = emptyList()
+
+    init {
+        refreshMediaCacheSize()
+    }
 
     val sessionsState: StateFlow<CloudUiState<List<ChatSession>>> =
         cloudRepository.observeSessions(currentUserId)
@@ -304,6 +356,7 @@ class StudioViewModel(
         ttsController.stop()
         _activeSessionId.value = null
         _promptInput.value = ""
+        _previousDraftBeforeEnhance.value = null
         _pendingAttachments.value = emptyList()
         _generationState.value = GenerationUiState.Idle
         _compareState.value = null
@@ -319,13 +372,27 @@ class StudioViewModel(
         _activeSessionId.value = session.id
         _compareState.value = null
         _promptTokenCount.value = null
+        _previousDraftBeforeEnhance.value = null
         val model = StudioModelOption.fromModelId(session.modelName)
         val thinking = model.coerceThinkingLevel(StudioThinkingLevel.fromName(session.thinkingLevel))
-        _workspaceConfig.value = _workspaceConfig.value.copy(
+        val current = _workspaceConfig.value
+        val safeCompare = if (current.compareModel == model) {
+            StudioModelOption.entries.first { it != model }
+        } else {
+            current.compareModel
+        }
+        val nextRunMode = if (current.runMode == StudioRunMode.IMAGE_GEN || current.runMode == StudioRunMode.COMPARE) {
+            StudioRunMode.CHAT
+        } else {
+            current.runMode
+        }
+        _workspaceConfig.value = current.copy(
             model = model,
+            compareModel = safeCompare,
             thinkingLevel = thinking,
             temperature = session.temperature.coerceIn(0.0, 2.0),
-            systemInstruction = session.systemInstruction
+            systemInstruction = session.systemInstruction,
+            runMode = nextRunMode
         )
         _generationState.value = GenerationUiState.Idle
     }
@@ -338,7 +405,12 @@ class StudioViewModel(
     }
 
     fun updateCompareModel(model: StudioModelOption) {
-        _workspaceConfig.value = _workspaceConfig.value.copy(compareModel = model)
+        val current = _workspaceConfig.value
+        if (model == current.model) {
+            _snackbarMessage.value = "Для сравнения выберите модель, отличную от ${current.model.shortBadge}"
+            return
+        }
+        _workspaceConfig.value = current.copy(compareModel = model)
     }
 
     fun updateImageModel(model: StudioImageModelOption) {
@@ -351,6 +423,14 @@ class StudioViewModel(
 
     fun updateImageResolution(res: StudioImageResolution) {
         _workspaceConfig.value = _workspaceConfig.value.copy(imageResolution = res)
+    }
+
+    fun updateImageStylePreset(style: StudioImageStylePreset) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(imageStylePreset = style)
+    }
+
+    fun updateImageNegativeHint(hint: String) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(imageNegativeHint = hint.take(240))
     }
 
     fun updateIncludeThoughts(include: Boolean) {
@@ -381,6 +461,26 @@ class StudioViewModel(
         _workspaceConfig.value = _workspaceConfig.value.copy(enableCodeExecution = enabled)
     }
 
+    fun toggleFunctionCalling(enabled: Boolean) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(enableFunctionCalling = enabled)
+    }
+
+    fun toggleBuiltinTool(tool: BuiltinToolId) {
+        val current = _workspaceConfig.value.enabledBuiltinTools
+        val updated = if (tool in current) {
+            if (current.size <= 1) current else current - tool
+        } else {
+            current + tool
+        }
+        _workspaceConfig.value = _workspaceConfig.value.copy(enabledBuiltinTools = updated)
+    }
+
+    fun updatePromptVariable(name: String, value: String) {
+        val current = _workspaceConfig.value.promptVariables.toMutableMap()
+        if (value.isEmpty()) current.remove(name) else current[name] = value.take(500)
+        _workspaceConfig.value = _workspaceConfig.value.copy(promptVariables = current)
+    }
+
     fun updateSafetyPreset(preset: StudioSafetyPreset) {
         _workspaceConfig.value = _workspaceConfig.value.copy(safetyPreset = preset)
     }
@@ -403,6 +503,14 @@ class StudioViewModel(
         )
     }
 
+    fun toggleSchemaFieldRequired(fieldId: String) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(
+            schemaFields = _workspaceConfig.value.schemaFields.map { field ->
+                if (field.id == fieldId) field.copy(required = !field.required) else field
+            }
+        )
+    }
+
     fun removeSchemaField(fieldId: String) {
         val current = _workspaceConfig.value.schemaFields
         if (current.size <= 1) return
@@ -413,8 +521,14 @@ class StudioViewModel(
 
     fun updateModel(model: StudioModelOption) {
         val current = _workspaceConfig.value
+        val nextCompare = if (current.compareModel == model) {
+            StudioModelOption.entries.first { it != model }
+        } else {
+            current.compareModel
+        }
         val updated = current.copy(
             model = model,
+            compareModel = nextCompare,
             thinkingLevel = model.coerceThinkingLevel(current.thinkingLevel)
         )
         _workspaceConfig.value = updated
@@ -463,7 +577,8 @@ class StudioViewModel(
             systemInstruction = card.systemInstruction,
             runMode = card.recommendedMode,
             enableGoogleSearch = card.enableSearch,
-            enableCodeExecution = card.enableCodeExecution
+            enableCodeExecution = card.enableCodeExecution,
+            enableFunctionCalling = card.enableFunctions
         )
         _promptInput.value = card.prompt
     }
@@ -578,7 +693,10 @@ class StudioViewModel(
                 .onSuccess { attachment ->
                     if (attachment.kind == AttachmentKind.IMAGE) {
                         LocalMediaCache.saveImageBytes(appContext, attachment.name, attachment.bytes)
+                    } else {
+                        LocalMediaCache.saveBinaryBytes(appContext, attachment.name, attachment.bytes)
                     }
+                    refreshMediaCacheSize()
                     _pendingAttachments.value = _pendingAttachments.value + attachment
                     _promptTokenCount.value = null
                 }
@@ -607,6 +725,7 @@ class StudioViewModel(
                 "edit_${System.currentTimeMillis()}.jpg"
             }
             LocalMediaCache.saveImageBytes(appContext, cleanName, bytes)
+            refreshMediaCacheSize()
             val attachment = PendingAttachment(
                 id = UUID.randomUUID().toString(),
                 kind = AttachmentKind.IMAGE,
@@ -627,7 +746,9 @@ class StudioViewModel(
     }
 
     fun countCurrentPromptTokens() {
-        val prompt = _promptInput.value.trim()
+        val rawPrompt = _promptInput.value.trim()
+        val config = _workspaceConfig.value
+        val prompt = PromptVariableUtils.substituteVariables(rawPrompt, config.promptVariables)
         val attachments = _pendingAttachments.value
         val history = (activeMessagesState.value as? CloudUiState.Success)?.data ?: emptyList()
         if (prompt.isEmpty() && attachments.isEmpty() && history.isEmpty()) {
@@ -637,7 +758,7 @@ class StudioViewModel(
         if (_isCountingTokens.value) return
         _isCountingTokens.value = true
         viewModelScope.launch {
-            val params = _workspaceConfig.value.toInferenceParams()
+            val params = config.toInferenceParams(prefs = userPreferences.value)
             geminiRepository.countPromptTokens(history, prompt, attachments, params)
                 .onSuccess { total ->
                     _promptTokenCount.value = total
@@ -647,6 +768,32 @@ class StudioViewModel(
                 }
             _isCountingTokens.value = false
         }
+    }
+
+    fun enhanceDraftWithAi() {
+        val currentDraft = _promptInput.value.trim()
+        if (currentDraft.isBlank() || _isEnhancingPrompt.value) return
+        _isEnhancingPrompt.value = true
+        viewModelScope.launch {
+            geminiRepository.enhancePrompt(currentDraft)
+                .onSuccess { improved ->
+                    _previousDraftBeforeEnhance.value = currentDraft
+                    _promptInput.value = improved
+                    _promptTokenCount.value = null
+                    _snackbarMessage.value = "Промпт улучшен с помощью AI"
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = "Не удалось улучшить промпт: ${geminiRepository.formatReadableAiError(err)}"
+                }
+            _isEnhancingPrompt.value = false
+        }
+    }
+
+    fun undoEnhancedPrompt() {
+        val prev = _previousDraftBeforeEnhance.value ?: return
+        _promptInput.value = prev
+        _previousDraftBeforeEnhance.value = null
+        _promptTokenCount.value = null
     }
 
     fun startVoiceRecording(context: Context) {
@@ -678,17 +825,25 @@ class StudioViewModel(
         recordingTimerJob?.cancel()
         _isRecordingAudio.value = false
         _recordingSeconds.value = 0
-        audioRecorderController?.stopAndBuildAttachment()
-            ?.onSuccess { attachment ->
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                audioRecorderController?.stopAndBuildAttachment()
+            } ?: return@launch
+            result.onSuccess { attachment ->
+                withContext(Dispatchers.IO) {
+                    LocalMediaCache.saveBinaryBytes(appContext, attachment.name, attachment.bytes)
+                }
+                refreshMediaCacheSize()
                 if (_pendingAttachments.value.size < 10) {
                     _pendingAttachments.value = _pendingAttachments.value + attachment
+                    _promptTokenCount.value = null
                 } else {
                     _snackbarMessage.value = "Достигнут лимит в 10 вложений"
                 }
-            }
-            ?.onFailure { err ->
+            }.onFailure { err ->
                 _snackbarMessage.value = err.localizedMessage ?: "Не удалось сохранить запись"
             }
+        }
     }
 
     fun cancelVoiceRecording() {
@@ -730,7 +885,8 @@ class StudioViewModel(
     }
 
     fun toggleSpeakMessage(messageId: String, text: String) {
-        ttsController.toggleSpeak(messageId, text).onFailure { err ->
+        val speed = userPreferences.value.ttsSpeed
+        ttsController.toggleSpeak(messageId, text, speechRate = speed).onFailure { err ->
             _snackbarMessage.value = err.localizedMessage ?: "Не удалось озвучить ответ"
         }
     }
@@ -754,10 +910,40 @@ class StudioViewModel(
     }
 
     fun sendPrompt() {
-        sendPromptInternal(historyOverride = null)
+        sendPromptInternal(historyOverride = null, promptOverride = null, attachmentsOverride = null)
     }
 
-    private fun sendPromptInternal(historyOverride: List<ChatMessage>?) {
+    fun sendQuickFollowUp(action: QuickFollowUpAction) {
+        sendPromptInternal(
+            historyOverride = null,
+            promptOverride = action.promptText,
+            attachmentsOverride = emptyList()
+        )
+    }
+
+    fun retryAfterError() {
+        val messages = (activeMessagesState.value as? CloudUiState.Success)?.data.orEmpty()
+        val lastMsg = messages.lastOrNull()
+        if (lastMsg != null && lastMsg.role == "user") {
+            regenerateLastResponse()
+            return
+        }
+        if (lastRetryablePrompt.isNotBlank() || lastRetryableAttachments.isNotEmpty()) {
+            sendPromptInternal(
+                historyOverride = messages,
+                promptOverride = lastRetryablePrompt,
+                attachmentsOverride = lastRetryableAttachments
+            )
+        } else {
+            _generationState.value = GenerationUiState.Idle
+        }
+    }
+
+    private fun sendPromptInternal(
+        historyOverride: List<ChatMessage>?,
+        promptOverride: String?,
+        attachmentsOverride: List<PendingAttachment>?
+    ) {
         if (_generationState.value is GenerationUiState.Thinking ||
             _generationState.value is GenerationUiState.Streaming
         ) {
@@ -766,18 +952,26 @@ class StudioViewModel(
 
         stopVoiceDictation()
 
-        val prompt = _promptInput.value.trim()
-        val attachments = _pendingAttachments.value
+        val config = _workspaceConfig.value
+        val prefs = userPreferences.value
+        val rawPrompt = (promptOverride ?: _promptInput.value).trim()
+        val prompt = PromptVariableUtils.substituteVariables(rawPrompt, config.promptVariables)
+        val attachments = attachmentsOverride ?: _pendingAttachments.value
         if (prompt.isEmpty() && attachments.isEmpty()) return
 
-        val config = _workspaceConfig.value
+        lastRetryablePrompt = prompt
+        lastRetryableAttachments = attachments
+
         val currentHistory = historyOverride
             ?: (activeMessagesState.value as? CloudUiState.Success)?.data
             ?: emptyList()
 
-        _promptInput.value = ""
-        _pendingAttachments.value = emptyList()
-        _promptTokenCount.value = null
+        if (promptOverride == null && attachmentsOverride == null) {
+            _promptInput.value = ""
+            _previousDraftBeforeEnhance.value = null
+            _pendingAttachments.value = emptyList()
+            _promptTokenCount.value = null
+        }
         _compareState.value = null
 
         activeGenerationJob = viewModelScope.launch {
@@ -824,7 +1018,8 @@ class StudioViewModel(
                             history = currentHistory,
                             prompt = prompt,
                             attachments = attachments,
-                            config = config
+                            config = config,
+                            prefs = prefs
                         )
                     }
 
@@ -834,7 +1029,9 @@ class StudioViewModel(
                             attachments = attachments,
                             imageModelOption = config.imageModel,
                             aspectRatio = config.aspectRatio,
-                            resolution = config.imageResolution
+                            resolution = config.imageResolution,
+                            stylePreset = config.imageStylePreset,
+                            negativeHint = config.imageNegativeHint
                         )
                         val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                         val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
@@ -842,6 +1039,7 @@ class StudioViewModel(
                             bitmap = generated.bitmap,
                             fileName = fileName
                         )
+                        refreshMediaCacheSize()
                         val savedResult = cloudRepository.appendMessage(
                             userId = currentUserId,
                             sessionId = sessionId,
@@ -866,7 +1064,7 @@ class StudioViewModel(
                         var finalReply = ""
                         var usedModel = config.model.modelId
                         var finalTelemetry = MessageTelemetry()
-                        val params = config.toInferenceParams()
+                        val params = config.toInferenceParams(prefs = prefs)
 
                         val flow = if (config.runMode == StudioRunMode.STRUCTURED_JSON) {
                             geminiRepository.streamStructuredJsonTurn(
@@ -918,6 +1116,9 @@ class StudioViewModel(
                         )
                         savedResult.onSuccess { msgId ->
                             _messageTelemetry.value = _messageTelemetry.value + (msgId to finalTelemetry)
+                            if (prefs.autoSpeakReplies) {
+                                ttsController.toggleSpeak(msgId, finalReply, speechRate = prefs.ttsSpeed)
+                            }
                         }.onFailure { err ->
                             _snackbarMessage.value = "Ответ получен, но не сохранен в облако: ${err.localizedMessage}"
                         }
@@ -942,7 +1143,8 @@ class StudioViewModel(
         history: List<ChatMessage>,
         prompt: String,
         attachments: List<PendingAttachment>,
-        config: StudioWorkspaceConfig
+        config: StudioWorkspaceConfig,
+        prefs: StudioUserPreferences = userPreferences.value
     ) {
         val leftModel = config.model
         val rightModel = if (config.compareModel != config.model) {
@@ -965,7 +1167,7 @@ class StudioViewModel(
 
         suspend fun runSlot(isLeft: Boolean, targetModel: StudioModelOption) {
             try {
-                val params = config.toInferenceParams(overrideModel = targetModel)
+                val params = config.toInferenceParams(overrideModel = targetModel, prefs = prefs)
                 geminiRepository.streamChatTurn(
                     historyMessages = history,
                     promptText = prompt,
@@ -1007,7 +1209,7 @@ class StudioViewModel(
             }
         }
 
-        withContext(viewModelScope.coroutineContext) {
+        coroutineScope {
             awaitAll(
                 async { runSlot(isLeft = true, targetModel = leftModel) },
                 async { runSlot(isLeft = false, targetModel = rightModel) }
@@ -1018,6 +1220,7 @@ class StudioViewModel(
     fun chooseCompareCandidate(candidate: CompareCandidateState) {
         val cmp = _compareState.value ?: return
         if (candidate.text.isBlank()) return
+        stopGeneration()
         viewModelScope.launch {
             val savedResult = cloudRepository.appendMessage(
                 userId = currentUserId,
@@ -1040,6 +1243,7 @@ class StudioViewModel(
     }
 
     fun dismissComparePanel() {
+        stopGeneration()
         _compareState.value = null
     }
 
@@ -1061,9 +1265,11 @@ class StudioViewModel(
                     cloudRepository.deleteMessage(currentUserId, sessionId, msg.id)
                 }
             }
-            _pendingAttachments.value = cachedAttachments
-            _promptInput.value = clean
-            sendPromptInternal(historyOverride = preservedHistory)
+            sendPromptInternal(
+                historyOverride = preservedHistory,
+                promptOverride = clean,
+                attachmentsOverride = cachedAttachments
+            )
         }
     }
 
@@ -1093,6 +1299,7 @@ class StudioViewModel(
         val lastUserMsg = priorMessages.lastOrNull { it.role == "user" } ?: return
         val historyBeforeTurn = priorMessages.dropLast(1)
         val config = _workspaceConfig.value
+        val prefs = userPreferences.value
 
         activeGenerationJob = viewModelScope.launch {
             val initialModelId = if (config.runMode == StudioRunMode.IMAGE_GEN) {
@@ -1115,7 +1322,8 @@ class StudioViewModel(
                         history = historyBeforeTurn,
                         prompt = lastUserMsg.text,
                         attachments = cachedAttachments,
-                        config = config
+                        config = config,
+                        prefs = prefs
                     )
                     _generationState.value = GenerationUiState.Idle
                     return@launch
@@ -1127,7 +1335,9 @@ class StudioViewModel(
                         attachments = cachedAttachments,
                         imageModelOption = config.imageModel,
                         aspectRatio = config.aspectRatio,
-                        resolution = config.imageResolution
+                        resolution = config.imageResolution,
+                        stylePreset = config.imageStylePreset,
+                        negativeHint = config.imageNegativeHint
                     )
                     val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                     val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
@@ -1135,6 +1345,7 @@ class StudioViewModel(
                         bitmap = generated.bitmap,
                         fileName = fileName
                     )
+                    refreshMediaCacheSize()
                     cloudRepository.appendMessage(
                         userId = currentUserId,
                         sessionId = sessionId,
@@ -1157,7 +1368,7 @@ class StudioViewModel(
                 var finalReply = ""
                 var usedModel = config.model.modelId
                 var finalTelemetry = MessageTelemetry()
-                val params = config.toInferenceParams()
+                val params = config.toInferenceParams(prefs = prefs)
 
                 val flow = if (config.runMode == StudioRunMode.STRUCTURED_JSON) {
                     geminiRepository.streamStructuredJsonTurn(
@@ -1206,6 +1417,9 @@ class StudioViewModel(
                     attachments = emptyList()
                 ).onSuccess { msgId ->
                     _messageTelemetry.value = _messageTelemetry.value + (msgId to finalTelemetry)
+                    if (prefs.autoSpeakReplies) {
+                        ttsController.toggleSpeak(msgId, finalReply, speechRate = prefs.ttsSpeed)
+                    }
                 }
                 _generationState.value = GenerationUiState.Idle
             } catch (e: TimeoutCancellationException) {
@@ -1217,6 +1431,173 @@ class StudioViewModel(
                 Log.e(TAG, "Regenerate failed", e)
                 _generationState.value = GenerationUiState.Error(geminiRepository.formatReadableAiError(e))
             }
+        }
+    }
+
+    fun forkSessionFromMessage(targetMessage: ChatMessage) {
+        val currentMessages = (activeMessagesState.value as? CloudUiState.Success)?.data ?: return
+        val idx = currentMessages.indexOfFirst { it.id == targetMessage.id }
+        if (idx < 0) return
+        val subset = currentMessages.subList(0, idx + 1)
+        val config = _workspaceConfig.value
+        val activeTitle = (sessionsState.value as? CloudUiState.Success)?.data
+            ?.firstOrNull { it.id == _activeSessionId.value }?.title ?: "Чат"
+        viewModelScope.launch {
+            val newId = cloudRepository.createSession(
+                userId = currentUserId,
+                title = "Ветка: $activeTitle".take(160),
+                model = config.model,
+                systemInstruction = config.systemInstruction,
+                temperature = config.temperature,
+                thinkingLevel = config.thinkingLevel
+            ).getOrElse { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Не удалось создать ветку"
+                return@launch
+            }
+            for (msg in subset) {
+                cloudRepository.appendMessage(
+                    userId = currentUserId,
+                    sessionId = newId,
+                    role = msg.role,
+                    text = msg.text,
+                    modelUsed = msg.modelUsed,
+                    attachments = msg.attachments
+                )
+            }
+            _activeSessionId.value = newId
+            _snackbarMessage.value = "Создана ветка чата (${subset.size} сообщ.)"
+        }
+    }
+
+    fun duplicateSession(session: ChatSession) {
+        viewModelScope.launch {
+            val messages = cloudRepository.getMessagesOnce(currentUserId, session.id)
+                .getOrElse { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Не удалось прочитать сообщения"
+                    return@launch
+                }
+            val model = StudioModelOption.fromModelId(session.modelName)
+            val thinking = model.coerceThinkingLevel(StudioThinkingLevel.fromName(session.thinkingLevel))
+            val newId = cloudRepository.createSession(
+                userId = currentUserId,
+                title = "Копия: ${session.title}".take(160),
+                model = model,
+                systemInstruction = session.systemInstruction,
+                temperature = session.temperature,
+                thinkingLevel = thinking
+            ).getOrElse { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Не удалось дублировать чат"
+                return@launch
+            }
+            for (msg in messages) {
+                cloudRepository.appendMessage(
+                    userId = currentUserId,
+                    sessionId = newId,
+                    role = msg.role,
+                    text = msg.text,
+                    modelUsed = msg.modelUsed,
+                    attachments = msg.attachments
+                )
+            }
+            _activeSessionId.value = newId
+            _workspaceConfig.value = _workspaceConfig.value.copy(
+                model = model,
+                thinkingLevel = thinking,
+                temperature = session.temperature.coerceIn(0.0, 2.0),
+                systemInstruction = session.systemInstruction
+            )
+            _snackbarMessage.value = "Чат дублирован"
+        }
+    }
+
+    fun togglePinnedSession(sessionId: String) {
+        viewModelScope.launch {
+            prefsRepository.togglePinnedSession(sessionId)
+        }
+    }
+
+    fun addFewShotExample(userText: String, modelText: String) {
+        val current = userPreferences.value.fewShotExamples
+        val next = current + FewShotExample(userText = userText, modelText = modelText)
+        viewModelScope.launch {
+            prefsRepository.saveFewShotExamples(next)
+            _snackbarMessage.value = "Few-Shot пример добавлен"
+        }
+    }
+
+    fun toggleFewShotExample(exampleId: String) {
+        val next = userPreferences.value.fewShotExamples.map { ex ->
+            if (ex.id == exampleId) ex.copy(enabled = !ex.enabled) else ex
+        }
+        viewModelScope.launch { prefsRepository.saveFewShotExamples(next) }
+    }
+
+    fun deleteFewShotExample(exampleId: String) {
+        val next = userPreferences.value.fewShotExamples.filterNot { it.id == exampleId }
+        viewModelScope.launch { prefsRepository.saveFewShotExamples(next) }
+    }
+
+    fun addCustomFunction(
+        name: String,
+        description: String,
+        paramName: String,
+        mockResponseJson: String
+    ) {
+        val cleanName = name.trim().replace(Regex("[^a-zA-Z0-9_]"), "_").take(48)
+        if (cleanName.isBlank()) return
+        val current = userPreferences.value.customFunctions
+        val next = current + CustomFunctionDef(
+            name = cleanName,
+            description = description,
+            paramName = paramName,
+            mockResponseJson = mockResponseJson
+        )
+        viewModelScope.launch {
+            prefsRepository.saveCustomFunctions(next)
+            _workspaceConfig.value = _workspaceConfig.value.copy(enableFunctionCalling = true)
+            _snackbarMessage.value = "Функция $cleanName() добавлена и включена"
+        }
+    }
+
+    fun toggleCustomFunction(functionId: String) {
+        val next = userPreferences.value.customFunctions.map { fn ->
+            if (fn.id == functionId) fn.copy(enabled = !fn.enabled) else fn
+        }
+        viewModelScope.launch { prefsRepository.saveCustomFunctions(next) }
+    }
+
+    fun deleteCustomFunction(functionId: String) {
+        val next = userPreferences.value.customFunctions.filterNot { it.id == functionId }
+        viewModelScope.launch { prefsRepository.saveCustomFunctions(next) }
+    }
+
+    fun setTtsSpeed(speed: Float) {
+        viewModelScope.launch { prefsRepository.setTtsSpeed(speed) }
+    }
+
+    fun setAutoSpeakReplies(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setAutoSpeakReplies(enabled) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setHapticsEnabled(enabled) }
+    }
+
+    fun setCompactDensity(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setCompactDensity(enabled) }
+    }
+
+    fun refreshMediaCacheSize() {
+        viewModelScope.launch {
+            _mediaCacheSizeBytes.value = LocalMediaCache.getCacheSizeBytes(appContext)
+        }
+    }
+
+    fun clearMediaCache() {
+        viewModelScope.launch {
+            LocalMediaCache.clearAllCaches(appContext)
+            refreshMediaCacheSize()
+            _snackbarMessage.value = "Локальный кеш медиа очищен"
         }
     }
 
@@ -1249,20 +1630,23 @@ class StudioViewModel(
     private suspend fun loadCachedAttachmentsForMessage(message: ChatMessage): List<PendingAttachment> =
         withContext(Dispatchers.IO) {
             message.attachments.mapNotNull { meta ->
-                if (AttachmentKind.fromName(meta.kind) == AttachmentKind.IMAGE) {
-                    val file = LocalMediaCache.resolveCachedImageFile(appContext, meta)
-                    if (file != null) {
-                        val bytes = runCatching { file.readBytes() }.getOrNull()
-                        if (bytes != null && bytes.isNotEmpty()) {
-                            return@mapNotNull PendingAttachment(
-                                id = UUID.randomUUID().toString(),
-                                kind = AttachmentKind.IMAGE,
-                                name = meta.name,
-                                mimeType = meta.mimeType,
-                                bytes = bytes,
-                                sizeBytes = bytes.size.toLong()
-                            )
-                        }
+                val kind = AttachmentKind.fromName(meta.kind)
+                val file = if (kind == AttachmentKind.IMAGE) {
+                    LocalMediaCache.resolveCachedImageFile(appContext, meta)
+                } else {
+                    LocalMediaCache.resolveCachedBinaryFile(appContext, meta)
+                }
+                if (file != null) {
+                    val bytes = runCatching { file.readBytes() }.getOrNull()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        return@mapNotNull PendingAttachment(
+                            id = UUID.randomUUID().toString(),
+                            kind = kind,
+                            name = meta.name,
+                            mimeType = meta.mimeType,
+                            bytes = bytes,
+                            sizeBytes = bytes.size.toLong()
+                        )
                     }
                 }
                 null

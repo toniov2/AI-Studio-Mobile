@@ -71,6 +71,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.CodeLanguage
 import com.example.data.CodeSnippetGenerator
+import com.example.data.StudioUserPreferences
 import com.example.media.LocalMediaCache
 import com.example.model.DEFAULT_JSON_SCHEMA_TEMPLATES
 import com.example.model.JsonFieldType
@@ -84,19 +85,21 @@ import java.io.File
 fun CodeExportSheet(
     config: StudioWorkspaceConfig,
     samplePrompt: String,
+    userPreferences: StudioUserPreferences = StudioUserPreferences(),
     onCopyMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var selectedTab by remember { mutableIntStateOf(0) }
     val languages = CodeLanguage.entries
     val currentLanguage = languages[selectedTab]
 
-    val snippet = remember(config, samplePrompt, currentLanguage) {
+    val snippet = remember(config, samplePrompt, currentLanguage, userPreferences) {
         CodeSnippetGenerator.generate(
             language = currentLanguage,
-            config = config.toCodeExportConfig(),
+            config = config.toCodeExportConfig(userPreferences),
             samplePrompt = samplePrompt
         )
     }
@@ -121,7 +124,8 @@ fun CodeExportSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Code,
@@ -133,20 +137,44 @@ fun CodeExportSheet(
                         style = MaterialTheme.typography.titleLarge
                     )
                 }
-                Button(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(snippet))
-                        onCopyMessage("Код (${currentLanguage.label}) скопирован")
-                    },
-                    modifier = Modifier.testTag("copy_exported_code_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Копировать")
+                    IconButton(
+                        onClick = {
+                            runCatching {
+                                val intent = LocalMediaCache.createTextShareIntent(
+                                    subject = "AI Studio (${currentLanguage.label})",
+                                    content = snippet
+                                )
+                                context.startActivity(Intent.createChooser(intent, "Поделиться кодом"))
+                            }.onFailure {
+                                onCopyMessage("Не удалось открыть меню отправки")
+                            }
+                        },
+                        modifier = Modifier.testTag("share_exported_code_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = "Поделиться кодом"
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(snippet))
+                            onCopyMessage("Код (${currentLanguage.label}) скопирован")
+                        },
+                        modifier = Modifier.testTag("copy_exported_code_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Копировать")
+                    }
                 }
             }
 
@@ -181,10 +209,13 @@ fun JsonSchemaBuilderSheet(
     schemaFields: List<JsonSchemaField>,
     onApplyTemplate: (JsonSchemaTemplate) -> Unit,
     onAddField: (JsonSchemaField) -> Unit,
+    onToggleFieldRequired: (String) -> Unit = {},
     onRemoveField: (String) -> Unit,
+    onCopySchema: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val clipboard = LocalClipboardManager.current
     var newFieldName by remember { mutableStateOf("") }
     var newFieldDesc by remember { mutableStateOf("") }
     var newFieldType by remember { mutableStateOf(JsonFieldType.STRING) }
@@ -205,18 +236,41 @@ fun JsonSchemaBuilderSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.DataObject,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Конструктор JSON-схемы",
-                    style = MaterialTheme.typography.titleLarge
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DataObject,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Конструктор JSON-схемы",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val jsonPreview = buildSchemaJsonPreview(schemaFields)
+                        clipboard.setText(AnnotatedString(jsonPreview))
+                        onCopySchema?.invoke("JSON-схема скопирована")
+                    },
+                    modifier = Modifier.testTag("copy_json_schema_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("JSON")
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -271,11 +325,14 @@ fun JsonSchemaBuilderSheet(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
-                                    if (!field.required) {
+                                    TextButton(
+                                        onClick = { onToggleFieldRequired(field.id) },
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
                                         Text(
-                                            text = "optional",
+                                            text = if (field.required) "required" else "optional",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (field.required) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -385,6 +442,24 @@ fun JsonSchemaBuilderSheet(
             }
         }
     }
+}
+
+private fun buildSchemaJsonPreview(fields: List<JsonSchemaField>): String {
+    val props = fields.filter { it.name.isNotBlank() }.joinToString(",\n") { f ->
+        val descPart = if (f.description.isNotBlank()) ", \"description\": \"${f.description.replace("\"", "\\\"")}\"" else ""
+        "    \"${f.name}\": {\"type\": \"${f.type.jsonTypeName}\"$descPart}"
+    }
+    val req = fields.filter { it.required && it.name.isNotBlank() }
+        .joinToString(", ") { "\"${it.name}\"" }
+    return """
+        |{
+        |  "type": "object",
+        |  "properties": {
+        |$props
+        |  },
+        |  "required": [$req]
+        |}
+    """.trimMargin()
 }
 
 @Composable
