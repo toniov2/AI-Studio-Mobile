@@ -14,9 +14,47 @@ import java.util.UUID
 
 enum class StudioRunMode(val label: String) {
     CHAT("Чат"),
+    APP_BUILDER("Приложения"),
     COMPARE("Сравнить A/B"),
     STRUCTURED_JSON("JSON"),
     IMAGE_GEN("Фото AI")
+}
+
+enum class StudioAppPlatform(
+    val label: String,
+    val shortBadge: String,
+    val description: String,
+    val stackHint: String,
+    val starterPrompt: String
+) {
+    REACT(
+        label = "React",
+        shortBadge = "React",
+        description = "SPA на React 18 + CSS с живым Web-превью",
+        stackHint = "React 18 (JSX), Hooks, CSS, index.html, package.json",
+        starterPrompt = "Создай современное React-приложение для трекера фокуса и задач (Pomodoro + список дел + статистика дня) в стиле Material You."
+    ),
+    ANDROID(
+        label = "Android",
+        shortBadge = "Android",
+        description = "Kotlin + Jetpack Compose + Material 3 + ViewModel",
+        stackHint = "Kotlin, Jetpack Compose, Material 3, StateFlow ViewModel, build.gradle.kts",
+        starterPrompt = "Создай Android-приложение на Kotlin и Jetpack Compose (Material 3): трекер привычек и воды с ViewModel и карточками прогресса."
+    ),
+    NODE_JS(
+        label = "Node.js",
+        shortBadge = "Node.js",
+        description = "Серверный API на Node.js + Express + .env",
+        stackHint = "Node.js ESM, Express, REST маршруты, валидация, package.json",
+        starterPrompt = "Создай Node.js REST API сервис на Express для умных заметок и тегов: server.js, маршруты CRUD, валидация и package.json."
+    ),
+    HTML_WEB(
+        label = "Web",
+        shortBadge = "Web",
+        description = "Автономный HTML5 + CSS3 + JS (офлайн Live Preview)",
+        stackHint = "HTML5, CSS3, Vanilla JavaScript в автономном виде для Live Preview",
+        starterPrompt = "Создай стильный интерактивный веб-дашборд конвертера валют и аналитики на HTML + CSS + JS с графиком и фильтрами."
+    )
 }
 
 enum class StudioAspectRatio(val label: String) {
@@ -323,18 +361,6 @@ enum class StudioModelOption(
             StudioThinkingLevel.MEDIUM,
             StudioThinkingLevel.HIGH
         )
-    ),
-    GEMINI_4_ARGON(
-        modelId = "gemini-4-argon",
-        displayName = "Gemini 4 Argon",
-        shortBadge = "4 Argon",
-        description = "Максимальный интеллект для сложного анализа, математики и архитектуры",
-        defaultThinking = StudioThinkingLevel.LOW,
-        supportedThinkingLevels = listOf(
-            StudioThinkingLevel.LOW,
-            StudioThinkingLevel.MEDIUM,
-            StudioThinkingLevel.HIGH
-        )
     );
 
     fun coerceThinkingLevel(candidate: StudioThinkingLevel): StudioThinkingLevel =
@@ -494,7 +520,7 @@ val BUILTIN_QUICK_PRESETS = listOf(
         description = "Поиск уязвимостей, утечек памяти и гонок данных",
         systemInstruction = "Ты — опытный инженер по безопасности и надежности. Находи реальные баги, гонки потоков, проблемы null-safety и уязвимости. Предлагай минимальные точные патчи.",
         starterPrompt = "Проверь этот код на баги и узкие места:",
-        modelName = StudioModelOption.GEMINI_4_ARGON.modelId,
+        modelName = StudioModelOption.GEMINI_4_HYDROGEN.modelId,
         temperature = 0.2
     ),
     PromptPreset(
@@ -524,6 +550,7 @@ data class StarterPromptCard(
     val systemInstruction: String,
     val kindHint: String,
     val recommendedMode: StudioRunMode = StudioRunMode.CHAT,
+    val appPlatform: StudioAppPlatform? = null,
     val enableSearch: Boolean = false,
     val enableCodeExecution: Boolean = false,
     val enableFunctions: Boolean = false
@@ -531,62 +558,129 @@ data class StarterPromptCard(
 
 val DEFAULT_STARTER_CARDS = listOf(
     StarterPromptCard(
-        title = "Function Calling (Живые инструменты)",
-        subtitle = "Модель сама вызывает время, калькулятор, UUID или поиск по чату",
-        prompt = "Какое сейчас точное время и день недели? И еще вычисли (150000 * 1.18^3) + sqrt(2025) и сгенерируй UUID для нового релиза.",
-        systemInstruction = "Для времени, точных расчетов и UUID обязательно вызывай доступные инструменты-функции.",
-        kindHint = "FUNCTIONS",
-        recommendedMode = StudioRunMode.CHAT,
-        enableFunctions = true
-    ),
-    StarterPromptCard(
-        title = "Поиск Google + живые источники",
-        subtitle = "Grounding with Google Search со ссылками и проверкой фактов",
-        prompt = "Какие главные новинки появились в Android 16 и Jetpack Compose? Собери краткую сводку в таблице.",
-        systemInstruction = "Используй Google Поиск, отвечай кратко и структурно с таблицей сравнения.",
+        title = "Быстрый поиск и факты",
+        subtitle = "Ответы с живым поиском Google и источниками",
+        prompt = "Какие главные новинки вышли в Android 16–17 и Jetpack Compose?",
+        systemInstruction = "Используй Google Поиск, отвечай кратко и структурно.",
         kindHint = "SEARCH",
         recommendedMode = StudioRunMode.CHAT,
         enableSearch = true
     ),
     StarterPromptCard(
-        title = "Выполнение Python-кода (Sandbox)",
-        subtitle = "Code Execution: точные вычисления, алгоритмы и проверка данных",
-        prompt = "Напиши и выполни Python-код, чтобы рассчитать сложный процент для вклада 150 000 ₽ под 18% годовых с ежемесячной капитализацией на 3 года и выведи таблицу по годам.",
-        systemInstruction = "Используй инструмент выполнения кода Python для всех точных вычислений.",
+        title = "Создать приложение",
+        subtitle = "Android (Compose), React, Node.js и Web с файлами",
+        prompt = StudioAppPlatform.REACT.starterPrompt,
+        systemInstruction = "",
         kindHint = "CODE",
+        recommendedMode = StudioRunMode.APP_BUILDER,
+        appPlatform = StudioAppPlatform.REACT
+    ),
+    StarterPromptCard(
+        title = "Инструменты и расчёты",
+        subtitle = "Точное время, калькулятор и Function Calling",
+        prompt = "Который сейчас час? Вычисли (150000 * 1.18^3) + sqrt(2025) и сгенерируй UUID.",
+        systemInstruction = "Для времени, точных расчётов и UUID вызывай доступные инструменты-функции.",
+        kindHint = "FUNCTIONS",
         recommendedMode = StudioRunMode.CHAT,
-        enableCodeExecution = true
+        enableFunctions = true
     ),
     StarterPromptCard(
-        title = "Сравнение двух моделей (A/B)",
-        subtitle = "Запустите один промпт на двух моделях сразу и сравните скорость и качество",
-        prompt = "Объясни разницу между StateFlow и SharedFlow в Kotlin с примерами из практики.",
-        systemInstruction = "Отвечай четко, приводи практические примеры кода.",
-        kindHint = "COMPARE",
-        recommendedMode = StudioRunMode.COMPARE
-    ),
-    StarterPromptCard(
-        title = "Генерация и правка фото AI",
-        subtitle = "Nano Banana 2.1 / Pro: создайте изображение 1K–4K или измените фото",
-        prompt = "Минималистичная футуристичная студия разработчика с неоновым кобальтовым освещением",
+        title = "Фото AI (Nano Banana)",
+        subtitle = "Создание картинок 1K–4K и редактирование фото",
+        prompt = "Футуристичная минималистичная студия с мягким неоновым освещением",
         systemInstruction = "",
         kindHint = "IMAGE_GEN",
         recommendedMode = StudioRunMode.IMAGE_GEN
-    ),
-    StarterPromptCard(
-        title = "Строгий JSON по схеме",
-        subtitle = "Извлечение данных с гарантированной JSON-структурой",
-        prompt = "Извлеки структурированные данные из описания: Запуск мобильного релиза AI Studio запланирован на пятницу, команда из 4 инженеров готова к тестированию.",
-        systemInstruction = "Возвращай точные значения согласно заданной JSON-схеме.",
-        kindHint = "JSON",
-        recommendedMode = StudioRunMode.STRUCTURED_JSON
-    ),
-    StarterPromptCard(
-        title = "Промпт с переменными {{...}}",
-        subtitle = "Подставляйте значения в поля прямо над строкой ввода",
-        prompt = "Объясни тему «{{тема}}» простыми словами для уровня «{{уровень}}» за 3 минуты и дай 2 вопроса для самопроверки.",
-        systemInstruction = "Объясняй ясно, с жизненными аналогиями.",
-        kindHint = "VARIABLES",
-        recommendedMode = StudioRunMode.CHAT
     )
 )
+
+enum class DictationLanguage(
+    val languageTag: String?,
+    val shortBadge: String,
+    val displayLabel: String
+) {
+    AUTO(null, "AUTO", "Системный язык"),
+    RU("ru-RU", "RU", "Русский"),
+    EN("en-US", "EN", "English");
+
+    fun next(): DictationLanguage = when (this) {
+        AUTO -> RU
+        RU -> EN
+        EN -> AUTO
+    }
+
+    companion object {
+        fun fromName(raw: String?): DictationLanguage =
+            entries.firstOrNull { it.name == raw } ?: AUTO
+    }
+}
+
+data class SparkModelQuotaSpec(
+    val modelId: String,
+    val displayName: String,
+    val rpmLimit: Int,
+    val rpdLimit: Int,
+    val tpmLimit: Int
+) {
+    companion object {
+        val ALL_SPECS = listOf(
+            SparkModelQuotaSpec("gemini-4-hydrogen", "Gemini 4 Hydrogen", rpmLimit = 10, rpdLimit = 500, tpmLimit = 250_000),
+            SparkModelQuotaSpec("gemini-3.8-flash", "Gemini 3.8 Flash", rpmLimit = 15, rpdLimit = 1_500, tpmLimit = 1_000_000),
+            SparkModelQuotaSpec("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", rpmLimit = 30, rpdLimit = 1_500, tpmLimit = 1_000_000),
+            SparkModelQuotaSpec("gemini-nano-banana-2.1", "Nano Banana 2.1", rpmLimit = 5, rpdLimit = 100, tpmLimit = 128_000)
+        )
+
+        fun forModelId(modelId: String): SparkModelQuotaSpec =
+            ALL_SPECS.firstOrNull { it.modelId == modelId }
+                ?: if ("image" in modelId || "banana" in modelId) {
+                    SparkModelQuotaSpec(modelId, StudioModelOption.shortLabelForAny(modelId), 5, 100, 128_000)
+                } else {
+                    SparkModelQuotaSpec(modelId, StudioModelOption.shortLabelForAny(modelId), 15, 1_000, 250_000)
+                }
+    }
+}
+
+data class StudioUsageStats(
+    val dateKey: String = "",
+    val requestsToday: Int = 0,
+    val tokensToday: Long = 0L,
+    val promptTokensToday: Long = 0L,
+    val outputTokensToday: Long = 0L,
+    val recentRequestTimestampsMs: List<Long> = emptyList(),
+    val requestsByModel: Map<String, Int> = emptyMap(),
+    val tokensByModel: Map<String, Long> = emptyMap(),
+    val totalLifetimeRequests: Int = 0
+) {
+    fun requestsInLastMinute(nowMs: Long = System.currentTimeMillis()): Int {
+        val cutoff = nowMs - 60_000L
+        return recentRequestTimestampsMs.count { it >= cutoff }
+    }
+
+    fun remainingRpdEstimate(modelId: String): Int {
+        val spec = SparkModelQuotaSpec.forModelId(modelId)
+        val used = requestsByModel[modelId] ?: 0
+        return (spec.rpdLimit - used).coerceAtLeast(0)
+    }
+
+    fun remainingRpmEstimate(modelId: String, nowMs: Long = System.currentTimeMillis()): Int {
+        val spec = SparkModelQuotaSpec.forModelId(modelId)
+        return (spec.rpmLimit - requestsInLastMinute(nowMs)).coerceAtLeast(0)
+    }
+}
+
+data class SavedGoogleAccount(
+    val uid: String,
+    val email: String,
+    val displayName: String,
+    val photoUrl: String? = null,
+    val lastActiveEpochMs: Long = 0L
+)
+
+data class BookmarkedReply(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val fullText: String,
+    val modelId: String,
+    val savedAtEpochMs: Long = System.currentTimeMillis()
+)
+

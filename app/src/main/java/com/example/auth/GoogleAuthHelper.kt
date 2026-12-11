@@ -275,6 +275,56 @@ fun onGoogleSignInClicked(
     }
 }
 
+/**
+ * Opens the Google account chooser to add or switch to another Google account without clearing
+ * the current Firebase session first. If the user cancels, the existing session remains active.
+ */
+fun switchOrAddGoogleAccount(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onSwitchSuccess: (FirebaseUser?) -> Unit,
+    onSwitchError: (String) -> Unit,
+    onSwitchCancelled: () -> Unit
+) {
+    val clientId = resolveWebClientId(context)
+    if (clientId == null) {
+        onSwitchError("Отсутствует default_web_client_id в google-services.json.")
+        return
+    }
+    val hostContext = context.findActivity() ?: context
+    scope.launch {
+        try {
+            val credential = try {
+                requestViaSignInWithGoogle(hostContext, credentialManager, clientId)
+            } catch (primaryErr: Exception) {
+                if (shouldTryGoogleIdFallback(primaryErr)) {
+                    requestViaGoogleIdSheet(hostContext, credentialManager, clientId)
+                } else {
+                    throw primaryErr
+                }
+            }
+            if (credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val ok = completeFirebaseSignIn(credential)
+                if (ok) {
+                    onSwitchSuccess(Firebase.auth.currentUser)
+                } else {
+                    onSwitchError("Не удалось подтвердить выбранный аккаунт в Firebase.")
+                }
+            } else {
+                onSwitchError("Неподдерживаемый тип учетных данных Google.")
+            }
+        } catch (_: GetCredentialCancellationException) {
+            onSwitchCancelled()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e(TAG, "Account switch failed", e)
+            onSwitchError(formatReadableAuthError(e, context))
+        }
+    }
+}
+
 private suspend fun requestViaSignInWithGoogle(
     hostContext: Context,
     credentialManager: CredentialManager,

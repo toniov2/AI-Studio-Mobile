@@ -6,14 +6,20 @@ import com.example.data.GeminiStudioRepository
 import com.example.data.MathExpressionEvaluator
 import com.example.data.StudioCloudRepository
 import com.example.data.StudioUserPreferences
+import com.example.data.ThemePreferencesRepository
 import com.example.media.StudioTtsController
 import com.example.model.AttachmentKind
 import com.example.model.ChatMessage
+import com.example.model.DEFAULT_STARTER_CARDS
+import com.example.model.DictationLanguage
 import com.example.model.FewShotExample
 import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
 import com.example.model.PromptVariableUtils
+import com.example.model.SparkModelQuotaSpec
 import com.example.model.StudioAspectRatio
+import com.example.model.StudioUsageStats
+import com.example.model.TokenUsageSummary
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
 import com.example.model.StudioImageStylePreset
@@ -43,10 +49,6 @@ class StudioLogicUnitTest {
             StudioModelOption.GEMINI_3_8_FLASH.coerceThinkingLevel(StudioThinkingLevel.MINIMAL)
         )
         assertEquals(
-            StudioThinkingLevel.LOW,
-            StudioModelOption.GEMINI_4_ARGON.coerceThinkingLevel(StudioThinkingLevel.MINIMAL)
-        )
-        assertEquals(
             StudioThinkingLevel.MINIMAL,
             StudioModelOption.GEMINI_3_5_FLASH_LITE.coerceThinkingLevel(StudioThinkingLevel.MINIMAL)
         )
@@ -54,8 +56,9 @@ class StudioLogicUnitTest {
 
     @Test
     fun `model lookup resolves chat and image models with fallback`() {
+        assertFalse(StudioModelOption.entries.any { it.modelId == "gemini-4-argon" })
         assertEquals(
-            StudioModelOption.GEMINI_4_ARGON,
+            StudioModelOption.GEMINI_4_HYDROGEN,
             StudioModelOption.fromModelId("gemini-4-argon")
         )
         assertEquals(
@@ -84,7 +87,7 @@ class StudioLogicUnitTest {
     @Test
     fun `inference params coerce thinking and map safety preset`() {
         val config = StudioWorkspaceConfig(
-            model = StudioModelOption.GEMINI_4_ARGON,
+            model = StudioModelOption.GEMINI_3_8_FLASH,
             thinkingLevel = StudioThinkingLevel.MINIMAL,
             includeThoughts = true,
             temperature = 0.7,
@@ -337,5 +340,114 @@ class StudioLogicUnitTest {
         assertTrue(extracted.htmlDocument.contains("<div class=\"card\">AI Studio</div>"))
         assertTrue(extracted.htmlDocument.contains(".card { color: cyan; }"))
         assertTrue(extracted.htmlDocument.contains("console.log(\"ready\");"))
+    }
+
+    @Test
+    fun `starter cards are streamlined to 4 concise prompts`() {
+        assertEquals(4, DEFAULT_STARTER_CARDS.size)
+        assertTrue(DEFAULT_STARTER_CARDS.all { it.title.isNotBlank() && it.prompt.isNotBlank() })
+    }
+
+    @Test
+    fun `dictation language cycles through AUTO RU EN`() {
+        assertEquals(DictationLanguage.RU, DictationLanguage.AUTO.next())
+        assertEquals(DictationLanguage.EN, DictationLanguage.RU.next())
+        assertEquals(DictationLanguage.AUTO, DictationLanguage.EN.next())
+    }
+
+    @Test
+    fun `usage stats increment respects daily reset RPM window and Spark remaining math`() {
+        val modelId = StudioModelOption.GEMINI_4_HYDROGEN.modelId
+        val spec = SparkModelQuotaSpec.forModelId(modelId)
+        val t0 = 1_765_000_000_000L
+        val first = ThemePreferencesRepository.applyUsageIncrement(
+            current = StudioUsageStats(dateKey = "2026-12-10", requestsToday = 99, totalLifetimeRequests = 99),
+            modelId = modelId,
+            tokenUsage = TokenUsageSummary(promptTokens = 100, candidatesTokens = 250, thoughtsTokens = 50, totalTokens = 400),
+            nowMs = t0,
+            todayKey = "2026-12-11"
+        )
+        // Day changed -> resets daily count while keeping lifetime requests
+        assertEquals("2026-12-11", first.dateKey)
+        assertEquals(1, first.requestsToday)
+        assertEquals(100, first.totalLifetimeRequests)
+        assertEquals(400L, first.tokensToday)
+        assertEquals(spec.rpdLimit - 1, first.remainingRpdEstimate(modelId))
+        assertEquals(1, first.requestsInLastMinute(t0 + 10_000L))
+        assertEquals(0, first.requestsInLastMinute(t0 + 70_000L))
+    }
+
+    @Test
+    fun `app builder mode propagates selected platform to inference params and starter card`() {
+        val builderCard = DEFAULT_STARTER_CARDS.first { it.recommendedMode == StudioRunMode.APP_BUILDER }
+        assertEquals(com.example.model.StudioAppPlatform.REACT, builderCard.appPlatform)
+
+        val reactParams = StudioWorkspaceConfig(
+            runMode = StudioRunMode.APP_BUILDER,
+            appPlatform = com.example.model.StudioAppPlatform.ANDROID
+        ).toInferenceParams()
+        assertEquals(com.example.model.StudioAppPlatform.ANDROID, reactParams.appPlatform)
+
+        val chatParams = StudioWorkspaceConfig(
+            runMode = StudioRunMode.CHAT,
+            appPlatform = com.example.model.StudioAppPlatform.NODE_JS
+        ).toInferenceParams()
+        assertEquals(null, chatParams.appPlatform)
+
+        val repo = GeminiStudioRepository()
+        val androidSysPrompt = repo.buildEffectiveSystemInstruction(reactParams)
+        assertTrue(androidSysPrompt.contains("Android"))
+        assertTrue(androidSysPrompt.contains("Jetpack Compose"))
+    }
+
+    @Test
+    fun `project file extractor parses multi-file markdown and wraps React live preview`() {
+        val messages = listOf(
+            ChatMessage(id = "u1", role = "user", text = "Сделай React-приложение"),
+            ChatMessage(
+                id = "m1",
+                role = "model",
+                text = """
+                    Готовый проект:
+
+                    ### `package.json`
+                    ```json
+                    { "name": "focus-app", "version": "1.0.0" }
+                    ```
+
+                    ### `src/App.jsx`
+                    ```jsx
+                    import React, { useState } from 'react';
+                    export default function App() {
+                      const [count, setCount] = useState(0);
+                      return <button onClick={() => setCount(count + 1)}>{count}</button>;
+                    }
+                    ```
+
+                    ### `src/styles.css`
+                    ```css
+                    button { border-radius: 999px; }
+                    ```
+                """.trimIndent()
+            )
+        )
+
+        val files = PreviewArtifactExtractor.extractProjectFiles(messages)
+        assertEquals(3, files.size)
+        assertEquals("package.json", files[0].path)
+        assertEquals("src/App.jsx", files[1].path)
+        assertEquals("src/styles.css", files[2].path)
+
+        val bundle = PreviewArtifactExtractor.formatProjectBundleText(files)
+        assertTrue(bundle.contains("### `src/App.jsx`"))
+        assertTrue(bundle.contains("useState(0)"))
+
+        assertTrue(PreviewArtifactExtractor.isPreviewableLanguage("jsx"))
+        val artifact = PreviewArtifactExtractor.extractLatestFromMessages(messages)
+        assertTrue(artifact != null)
+        assertEquals("jsx", artifact!!.language)
+        assertTrue(artifact.htmlDocument.contains("text/babel"))
+        assertTrue(artifact.htmlDocument.contains("border-radius: 999px;"))
+        assertTrue(artifact.htmlDocument.contains("function App()"))
     }
 }

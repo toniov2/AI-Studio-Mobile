@@ -47,13 +47,16 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
@@ -63,6 +66,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -91,7 +95,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
+import com.example.media.LocalMediaCache
 import com.example.model.ChatMessage
+import com.example.model.StudioRunMode
 import com.example.ui.theme.GeminiCyan
 import com.example.ui.theme.GeminiEmerald
 import com.example.ui.theme.GeminiPulseDot
@@ -114,8 +120,15 @@ data class PreviewArtifact(
     val language: String
 )
 
+data class GeneratedProjectFile(
+    val path: String,
+    val language: String,
+    val content: String
+)
+
 object PreviewArtifactExtractor {
-    private val PREVIEWABLE_LANGUAGES = setOf("html", "htm", "svg")
+    private val PREVIEWABLE_LANGUAGES = setOf("html", "htm", "svg", "jsx", "tsx", "react")
+    private val FILE_PATH_REGEX = Regex("([a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*\\.[a-zA-Z0-9]{1,10})")
 
     fun isPreviewableLanguage(language: String): Boolean =
         language.trim().lowercase() in PREVIEWABLE_LANGUAGES
@@ -125,6 +138,7 @@ object PreviewArtifactExtractor {
         val trimmed = code.trim()
         val htmlDoc = when {
             cleanLang == "svg" -> wrapSvgDocument(trimmed)
+            cleanLang in setOf("jsx", "tsx", "react") -> wrapReactDocument(trimmed, extraCss = "")
             trimmed.contains("<!doctype", ignoreCase = true) || trimmed.contains("<html", ignoreCase = true) -> trimmed
             else -> wrapHtmlFragment(trimmed, extraCss = "", extraJs = "")
         }
@@ -136,6 +150,97 @@ object PreviewArtifactExtractor {
         )
     }
 
+    fun extractProjectFiles(messages: List<ChatMessage>): List<GeneratedProjectFile> {
+        for (msg in messages.asReversed()) {
+            if (msg.role != "model" || msg.text.isBlank()) continue
+            val blocks = parseMarkdownBlocks(msg.text)
+            val codeBlocks = blocks.filterIsInstance<MarkdownBlock.Code>()
+            if (codeBlocks.isEmpty()) continue
+
+            val files = mutableListOf<GeneratedProjectFile>()
+            val usedPaths = mutableSetOf<String>()
+
+            blocks.forEachIndexed { idx, block ->
+                if (block !is MarkdownBlock.Code) return@forEachIndexed
+                val fenceHeader = block.language.trim()
+                val headerParts = fenceHeader.split(":", limit = 2)
+                val cleanLang = headerParts[0].trim().lowercase().ifBlank { "txt" }
+                val explicitFencePath = headerParts.getOrNull(1)?.trim()?.takeIf { it.contains(".") }
+                val prevProse = (blocks.getOrNull(idx - 1) as? MarkdownBlock.Prose)?.text.orEmpty()
+                val headingPath = extractPathFromProseTail(prevProse)
+                val commentPath = extractPathFromCodeComment(block.code)
+
+                var resolvedPath = explicitFencePath
+                    ?: headingPath
+                    ?: commentPath
+                    ?: fallbackPathForLanguage(cleanLang, files.size + 1)
+
+                if (!usedPaths.add(resolvedPath)) {
+                    val dotIdx = resolvedPath.lastIndexOf('.')
+                    val suffix = files.size + 1
+                    resolvedPath = if (dotIdx > 0) {
+                        "${resolvedPath.substring(0, dotIdx)}_$suffix${resolvedPath.substring(dotIdx)}"
+                    } else {
+                        "${resolvedPath}_$suffix"
+                    }
+                    usedPaths.add(resolvedPath)
+                }
+
+                files += GeneratedProjectFile(
+                    path = resolvedPath,
+                    language = cleanLang,
+                    content = block.code.trimEnd()
+                )
+            }
+            if (files.isNotEmpty()) return files
+        }
+        return emptyList()
+    }
+
+    fun formatProjectBundleText(files: List<GeneratedProjectFile>): String =
+        files.joinToString("\n\n") { file ->
+            "### `${file.path}`\n```${file.language}\n${file.content}\n```"
+        }
+
+    private fun extractPathFromProseTail(prose: String): String? {
+        val lastLines = prose.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeLast(2)
+        for (line in lastLines.asReversed()) {
+            val match = FILE_PATH_REGEX.find(line)
+            if (match != null) {
+                val candidate = match.groupValues[1]
+                if (!candidate.startsWith("http", ignoreCase = true) && candidate.length <= 80) {
+                    return candidate
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractPathFromCodeComment(code: String): String? {
+        val firstLine = code.lineSequence().firstOrNull()?.trim().orEmpty()
+        if (firstLine.startsWith("//") || firstLine.startsWith("#") || firstLine.startsWith("<!--")) {
+            val match = FILE_PATH_REGEX.find(firstLine)
+            if (match != null) return match.groupValues[1]
+        }
+        return null
+    }
+
+    private fun fallbackPathForLanguage(lang: String, index: Int): String = when (lang) {
+        "kotlin", "kt" -> if (index == 1) "app/src/main/java/com/example/MainActivity.kt" else "app/src/main/java/com/example/File$index.kt"
+        "kts" -> "app/build.gradle.kts"
+        "xml" -> "app/src/main/res/layout/activity_main.xml"
+        "jsx", "react" -> if (index == 1) "src/App.jsx" else "src/Component$index.jsx"
+        "tsx" -> if (index == 1) "src/App.tsx" else "src/Component$index.tsx"
+        "js", "javascript" -> if (index == 1) "src/index.js" else "src/module$index.js"
+        "ts", "typescript" -> if (index == 1) "src/index.ts" else "src/module$index.ts"
+        "html", "htm" -> "index.html"
+        "css" -> "src/styles.css"
+        "json" -> "package.json"
+        "svg" -> "assets/graphic_$index.svg"
+        "yaml", "yml" -> "config.yaml"
+        else -> "file_$index.$lang"
+    }
+
     fun extractLatestFromMessages(messages: List<ChatMessage>): PreviewArtifact? {
         for (msg in messages.asReversed()) {
             if (msg.role != "model" && msg.text.isBlank()) continue
@@ -143,18 +248,41 @@ object PreviewArtifactExtractor {
             if (blocks.isEmpty()) continue
 
             val htmlBlock = blocks.lastOrNull {
-                val lang = it.language.trim().lowercase()
+                val lang = it.language.substringBefore(':').trim().lowercase()
                 lang == "html" || lang == "htm"
             }
-            val svgBlock = blocks.lastOrNull { it.language.trim().lowercase() == "svg" }
-            val cssBlock = blocks.lastOrNull { it.language.trim().lowercase() == "css" }
+            val svgBlock = blocks.lastOrNull {
+                it.language.substringBefore(':').trim().lowercase() == "svg"
+            }
+            val cssBlock = blocks.lastOrNull {
+                it.language.substringBefore(':').trim().lowercase() == "css"
+            }
             val jsBlock = blocks.lastOrNull {
-                val lang = it.language.trim().lowercase()
+                val lang = it.language.substringBefore(':').trim().lowercase()
                 lang == "js" || lang == "javascript"
+            }
+            val reactBlock = blocks.lastOrNull {
+                val lang = it.language.substringBefore(':').trim().lowercase()
+                lang == "jsx" || lang == "tsx" || lang == "react"
             }
 
             if (htmlBlock != null) {
                 val raw = htmlBlock.code.trim()
+                val looksLikeViteReactShell = raw.contains("<div id=\"root\">", ignoreCase = true) &&
+                    reactBlock != null &&
+                    !raw.contains("<script>", ignoreCase = true)
+                if (looksLikeViteReactShell) {
+                    val reactDoc = wrapReactDocument(
+                        reactCode = reactBlock.code.trim(),
+                        extraCss = cssBlock?.code.orEmpty()
+                    )
+                    return PreviewArtifact(
+                        title = "React Live Preview",
+                        htmlDocument = reactDoc,
+                        rawCode = reactBlock.code.trim(),
+                        language = "jsx"
+                    )
+                }
                 val doc = if (
                     (raw.contains("<!doctype", ignoreCase = true) || raw.contains("<html", ignoreCase = true)) &&
                     cssBlock == null && jsBlock == null
@@ -175,11 +303,80 @@ object PreviewArtifactExtractor {
                 )
             }
 
+            if (reactBlock != null) {
+                val raw = reactBlock.code.trim()
+                return PreviewArtifact(
+                    title = "React Live Preview",
+                    htmlDocument = wrapReactDocument(raw, extraCss = cssBlock?.code.orEmpty()),
+                    rawCode = raw,
+                    language = "jsx"
+                )
+            }
+
             if (svgBlock != null) {
                 return buildPreviewDocument("svg", svgBlock.code, "SVG Live Preview")
             }
         }
         return null
+    }
+
+    private fun wrapReactDocument(reactCode: String, extraCss: String): String {
+        val sanitizedCode = reactCode
+            .lines()
+            .filterNot { line ->
+                val t = line.trim()
+                t.startsWith("import ") && (t.contains("react") || t.contains(".css") || t.contains("lucide"))
+            }
+            .joinToString("\n")
+            .replace(Regex("\\bexport\\s+default\\s+function\\s+([A-Za-z0-9_]+)"), "function $1")
+            .replace(Regex("\\bexport\\s+default\\s+([A-Za-z0-9_]+)\\s*;?"), "")
+            .replace(Regex("\\bexport\\s+(const|function|class)\\b"), "$1")
+            .replace("</script>", "<\\/script>", ignoreCase = true)
+
+        return """
+            <!DOCTYPE html>
+            <html lang="ru">
+            <head>
+              <meta charset="utf-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <style>
+                body {
+                  margin: 0; padding: 16px;
+                  font-family: system-ui, -apple-system, Roboto, sans-serif;
+                  background: #0E1117; color: #E3E7ED;
+                }
+                .preview-fallback {
+                  padding: 16px; border-radius: 14px;
+                  background: #161B22; border: 1px solid #30363D;
+                  font-size: 13px; line-height: 1.5;
+                }
+                $extraCss
+              </style>
+              <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+              <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+              <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+            </head>
+            <body>
+              <div id="root"></div>
+              <script>
+                window.addEventListener('DOMContentLoaded', function() {
+                  if (!window.React || !window.ReactDOM || !window.Babel) {
+                    document.getElementById('root').innerHTML =
+                      '<div class="preview-fallback"><strong>React Live Preview</strong><br/>Для рендера JSX требуется онлайн-доступ к CDN React/Babel, но все исходные файлы уже доступны на вкладке «Файлы».</div>';
+                  }
+                });
+              </script>
+              <script type="text/babel" data-presets="react,typescript">
+                const { useState, useEffect, useMemo, useRef, useCallback } = React || {};
+                $sanitizedCode
+                const __RootComp = typeof App !== 'undefined' ? App : (typeof Main !== 'undefined' ? Main : null);
+                if (__RootComp && window.ReactDOM) {
+                  ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(__RootComp));
+                }
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
     }
 
     private fun wrapSvgDocument(svg: String): String = """
@@ -243,7 +440,8 @@ object PreviewArtifactExtractor {
 
 private enum class StudioPreviewTab(val label: String) {
     PROJECT("Превью проекта"),
-    LIVE_WEB("Live HTML"),
+    FILES("Файлы"),
+    LIVE_WEB("Live Превью"),
     SOURCE("Код")
 }
 
@@ -266,16 +464,23 @@ fun StudioProjectPreviewSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val extractedArtifact = remember(messages) { PreviewArtifactExtractor.extractLatestFromMessages(messages) }
+    val projectFiles = remember(messages) { PreviewArtifactExtractor.extractProjectFiles(messages) }
     val activeArtifact = explicitArtifact ?: extractedArtifact
 
-    var activeTab by remember(explicitArtifact, extractedArtifact) {
+    var activeTab by remember(explicitArtifact, extractedArtifact, projectFiles) {
         mutableStateOf(
-            if (activeArtifact != null) StudioPreviewTab.LIVE_WEB else StudioPreviewTab.PROJECT
+            when {
+                activeArtifact != null -> StudioPreviewTab.LIVE_WEB
+                projectFiles.isNotEmpty() -> StudioPreviewTab.FILES
+                else -> StudioPreviewTab.PROJECT
+            }
         )
     }
+    var selectedFileIndex by remember(projectFiles) { mutableIntStateOf(0) }
     var viewport by remember { mutableStateOf(PreviewViewport.FULL) }
     var reloadNonce by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -389,7 +594,7 @@ fun StudioProjectPreviewSheet(
                 }
             }
 
-            // Segmented Google AI Studio Switcher: [Превью проекта | Live HTML | Код]
+            // Segmented Google AI Studio Switcher: [Превью проекта | Файлы | Live Превью | Код]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -400,6 +605,9 @@ fun StudioProjectPreviewSheet(
             ) {
                 val visibleTabs = buildList {
                     add(StudioPreviewTab.PROJECT)
+                    if (projectFiles.isNotEmpty()) {
+                        add(StudioPreviewTab.FILES)
+                    }
                     if (activeArtifact != null) {
                         add(StudioPreviewTab.LIVE_WEB)
                         add(StudioPreviewTab.SOURCE)
@@ -425,6 +633,11 @@ fun StudioProjectPreviewSheet(
                         animationSpec = StudioMotion.snappySpring(),
                         label = "previewTabFg"
                     )
+                    val tabTitle = if (tab == StudioPreviewTab.FILES) {
+                        "Файлы (${projectFiles.size})"
+                    } else {
+                        tab.label
+                    }
                     Surface(
                         shape = MaterialTheme.shapes.small,
                         color = bg,
@@ -448,6 +661,7 @@ fun StudioProjectPreviewSheet(
                             Icon(
                                 imageVector = when (tab) {
                                     StudioPreviewTab.PROJECT -> Icons.Outlined.AutoAwesome
+                                    StudioPreviewTab.FILES -> Icons.Outlined.FolderOpen
                                     StudioPreviewTab.LIVE_WEB -> Icons.Outlined.Visibility
                                     StudioPreviewTab.SOURCE -> Icons.Outlined.Code
                                 },
@@ -456,7 +670,7 @@ fun StudioProjectPreviewSheet(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = tab.label,
+                                text = tabTitle,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = fg
                             )
@@ -560,12 +774,138 @@ fun StudioProjectPreviewSheet(
                                         messages = messages,
                                         fewShotCount = fewShotCount,
                                         hasWebArtifact = activeArtifact != null,
+                                        projectFilesCount = projectFiles.size,
+                                        onOpenFiles = { activeTab = StudioPreviewTab.FILES },
                                         onOpenWebArtifact = { activeTab = StudioPreviewTab.LIVE_WEB },
                                         onGenerateHtmlDemo = {
                                             onDismiss()
                                             onGenerateHtmlDemo()
                                         }
                                     )
+                                }
+                                StudioPreviewTab.FILES -> {
+                                    if (projectFiles.isNotEmpty()) {
+                                        val safeIdx = selectedFileIndex.coerceIn(0, projectFiles.lastIndex)
+                                        val selectedFile = projectFiles[safeIdx]
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                projectFiles.forEachIndexed { idx, file ->
+                                                    val isSel = idx == safeIdx
+                                                    Surface(
+                                                        onClick = { selectedFileIndex = idx },
+                                                        shape = CircleShape,
+                                                        color = if (isSel) {
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                                        },
+                                                        border = BorderStroke(
+                                                            1.dp,
+                                                            if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                                        )
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Description,
+                                                                contentDescription = null,
+                                                                tint = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                            Text(
+                                                                text = file.path,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${selectedFile.path} · ${selectedFile.content.lines().size} стр.",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            clipboard.setText(AnnotatedString(selectedFile.content))
+                                                            onCopyMessage("Скопирован файл ${selectedFile.path}")
+                                                        }
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.ContentCopy,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("Файл")
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            val bundle = PreviewArtifactExtractor.formatProjectBundleText(projectFiles)
+                                                            runCatching {
+                                                                val intent = LocalMediaCache.createTextShareIntent(
+                                                                    subject = "${projectTitle.ifBlank { "AI Studio App" }} (${projectFiles.size} files)",
+                                                                    content = bundle
+                                                                )
+                                                                context.startActivity(Intent.createChooser(intent, "Экспорт проекта"))
+                                                            }.onFailure {
+                                                                clipboard.setText(AnnotatedString(bundle))
+                                                                onCopyMessage("Весь проект (${projectFiles.size} файлов) скопирован")
+                                                            }
+                                                        }
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Share,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("Весь проект")
+                                                    }
+                                                }
+                                            }
+
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxWidth()
+                                                    .verticalScroll(rememberScrollState())
+                                                    .horizontalScroll(rememberScrollState())
+                                            ) {
+                                                Text(
+                                                    text = selectedFile.content,
+                                                    style = StudioCodeTextStyle,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 StudioPreviewTab.LIVE_WEB -> {
                                     if (activeArtifact != null) {
@@ -650,6 +990,8 @@ private fun ProjectShowcasePreviewPane(
     messages: List<ChatMessage>,
     fewShotCount: Int,
     hasWebArtifact: Boolean,
+    projectFilesCount: Int,
+    onOpenFiles: () -> Unit,
     onOpenWebArtifact: () -> Unit,
     onGenerateHtmlDemo: () -> Unit
 ) {
@@ -713,8 +1055,13 @@ private fun ProjectShowcasePreviewPane(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val subtitle = if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
+                                "${workspaceConfig.model.displayName} · ${workspaceConfig.runMode.label} (${workspaceConfig.appPlatform.label})"
+                            } else {
+                                "${workspaceConfig.model.displayName} · ${workspaceConfig.runMode.label}"
+                            }
                             Text(
-                                text = "${workspaceConfig.model.displayName} · ${workspaceConfig.runMode.label}",
+                                text = subtitle,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = GeminiCyan
                             )
@@ -729,6 +1076,12 @@ private fun ProjectShowcasePreviewPane(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
+                PreviewMetricPill("Стек: ${workspaceConfig.appPlatform.label}", GeminiCyan)
+            }
+            if (projectFilesCount > 0) {
+                PreviewMetricPill("Файлы: $projectFilesCount", GeminiEmerald)
+            }
             PreviewMetricPill("Thinking: ${workspaceConfig.thinkingLevel.label}", GeminiSapphire)
             PreviewMetricPill("Temp: ${workspaceConfig.temperature}", GeminiCyan)
             PreviewMetricPill("Реплики: $userTurns / $modelTurns", GeminiEmerald)
@@ -801,6 +1154,20 @@ private fun ProjectShowcasePreviewPane(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (projectFilesCount > 0) {
+                OutlinedButton(
+                    onClick = onOpenFiles,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Файлы ($projectFilesCount)")
+                }
+            }
             if (hasWebArtifact) {
                 Button(
                     onClick = onOpenWebArtifact,
@@ -815,9 +1182,9 @@ private fun ProjectShowcasePreviewPane(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Открыть Live HTML")
+                    Text("Live Превью")
                 }
-            } else {
+            } else if (projectFilesCount == 0) {
                 Button(
                     onClick = onGenerateHtmlDemo,
                     modifier = Modifier
@@ -831,7 +1198,13 @@ private fun ProjectShowcasePreviewPane(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Создать интерактивное HTML-превью")
+                    Text(
+                        if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
+                            "Создать ${workspaceConfig.appPlatform.label}-проект"
+                        } else {
+                            "Создать интерактивное превью"
+                        }
+                    )
                 }
             }
         }

@@ -20,11 +20,13 @@ import com.example.media.LocalMediaCache
 import com.example.media.SpeechDictationController
 import com.example.media.StudioTtsController
 import com.example.model.AttachmentKind
+import com.example.model.BookmarkedReply
 import com.example.model.BuiltinToolId
 import com.example.model.ChatMessage
 import com.example.model.ChatSession
 import com.example.model.CustomFunctionDef
 import com.example.model.DEFAULT_JSON_SCHEMA_TEMPLATES
+import com.example.model.DictationLanguage
 import com.example.model.FewShotExample
 import com.example.model.JsonSchemaField
 import com.example.model.JsonSchemaTemplate
@@ -33,7 +35,9 @@ import com.example.model.PendingAttachment
 import com.example.model.PromptPreset
 import com.example.model.PromptVariableUtils
 import com.example.model.QuickFollowUpAction
+import com.example.model.SavedGoogleAccount
 import com.example.model.StarterPromptCard
+import com.example.model.StudioAppPlatform
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
@@ -42,6 +46,8 @@ import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
 import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
+import com.example.model.StudioUsageStats
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +121,7 @@ data class StudioWorkspaceConfig(
     val stopSequencesInput: String = "",
     val systemInstruction: String = "",
     val runMode: StudioRunMode = StudioRunMode.CHAT,
+    val appPlatform: StudioAppPlatform = StudioAppPlatform.REACT,
     val imageModel: StudioImageModelOption = StudioImageModelOption.NANO_BANANA_2_1,
     val aspectRatio: StudioAspectRatio = StudioAspectRatio.SQUARE_1_1,
     val imageResolution: StudioImageResolution = StudioImageResolution.RES_1K,
@@ -153,7 +160,8 @@ data class StudioWorkspaceConfig(
             enabledBuiltinTools = enabledBuiltinTools,
             customFunctions = prefs.customFunctions,
             fewShotExamples = prefs.fewShotExamples,
-            safetyPreset = safetyPreset
+            safetyPreset = safetyPreset,
+            appPlatform = if (runMode == StudioRunMode.APP_BUILDER) appPlatform else null
         )
     }
 
@@ -177,7 +185,8 @@ data class StudioWorkspaceConfig(
         enableFunctionCalling = enableFunctionCalling,
         fewShotExamples = prefs.fewShotExamples,
         imageStylePreset = imageStylePreset,
-        safetyPreset = safetyPreset
+        safetyPreset = safetyPreset,
+        appPlatform = appPlatform
     )
 }
 
@@ -198,6 +207,13 @@ class StudioViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
             initialValue = StudioUserPreferences()
+        )
+
+    val usageStats: StateFlow<StudioUsageStats> = prefsRepository.usageStats
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = StudioUsageStats()
         )
 
     private val _activeSessionId = MutableStateFlow<String?>(null)
@@ -404,6 +420,21 @@ class StudioViewModel(
         }
     }
 
+    fun updateAppPlatform(platform: StudioAppPlatform) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(
+            runMode = StudioRunMode.APP_BUILDER,
+            appPlatform = platform
+        )
+    }
+
+    fun applyAppPlatformTemplate(platform: StudioAppPlatform) {
+        _workspaceConfig.value = _workspaceConfig.value.copy(
+            runMode = StudioRunMode.APP_BUILDER,
+            appPlatform = platform
+        )
+        _promptInput.value = platform.starterPrompt
+    }
+
     fun updateCompareModel(model: StudioModelOption) {
         val current = _workspaceConfig.value
         if (model == current.model) {
@@ -576,6 +607,7 @@ class StudioViewModel(
         _workspaceConfig.value = _workspaceConfig.value.copy(
             systemInstruction = card.systemInstruction,
             runMode = card.recommendedMode,
+            appPlatform = card.appPlatform ?: _workspaceConfig.value.appPlatform,
             enableGoogleSearch = card.enableSearch,
             enableCodeExecution = card.enableCodeExecution,
             enableFunctionCalling = card.enableFunctions
@@ -860,7 +892,9 @@ class StudioViewModel(
             return
         }
         val basePrompt = _promptInput.value.trimEnd()
+        val languageTag = userPreferences.value.dictationLanguage.languageTag
         val started = speechDictationController.startListening(
+            languageTag = languageTag,
             onPartialResult = { partial ->
                 _promptInput.value = if (basePrompt.isEmpty()) partial else "$basePrompt $partial"
             },
@@ -1033,6 +1067,7 @@ class StudioViewModel(
                             stylePreset = config.imageStylePreset,
                             negativeHint = config.imageNegativeHint
                         )
+                        prefsRepository.recordAiUsage(generated.modelUsed, generated.tokenUsage)
                         val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                         val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
                             context = appContext,
@@ -1060,7 +1095,7 @@ class StudioViewModel(
                         }
                     }
 
-                    StudioRunMode.STRUCTURED_JSON, StudioRunMode.CHAT -> {
+                    StudioRunMode.STRUCTURED_JSON, StudioRunMode.CHAT, StudioRunMode.APP_BUILDER -> {
                         var finalReply = ""
                         var usedModel = config.model.modelId
                         var finalTelemetry = MessageTelemetry()
@@ -1098,6 +1133,8 @@ class StudioViewModel(
                                 }
                             }
                         }
+
+                        prefsRepository.recordAiUsage(usedModel, finalTelemetry.tokenUsage)
 
                         if (finalReply.isBlank()) {
                             _generationState.value = GenerationUiState.Error(
@@ -1186,6 +1223,9 @@ class StudioViewModel(
                             _compareState.value = if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
                         }
                         is StreamEvent.Completed -> {
+                            viewModelScope.launch {
+                                prefsRepository.recordAiUsage(targetModel.modelId, event.telemetry.tokenUsage)
+                            }
                             val updatedSlot = (if (isLeft) current.left else current.right).copy(
                                 text = event.fullText,
                                 thoughtsText = event.telemetry.thoughtsText,
@@ -1339,6 +1379,7 @@ class StudioViewModel(
                         stylePreset = config.imageStylePreset,
                         negativeHint = config.imageNegativeHint
                     )
+                    prefsRepository.recordAiUsage(generated.modelUsed, generated.tokenUsage)
                     val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                     val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
                         context = appContext,
@@ -1402,6 +1443,8 @@ class StudioViewModel(
                         }
                     }
                 }
+
+                prefsRepository.recordAiUsage(usedModel, finalTelemetry.tokenUsage)
 
                 if (finalReply.isBlank()) {
                     _generationState.value = GenerationUiState.Error("Модель вернула пустой ответ.")
@@ -1585,6 +1628,71 @@ class StudioViewModel(
 
     fun setCompactDensity(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setCompactDensity(enabled) }
+    }
+
+    fun setDynamicColorsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setDynamicColorsEnabled(enabled) }
+    }
+
+    fun setAmbientBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setAmbientBlurEnabled(enabled) }
+    }
+
+    fun cycleDictationLanguage() {
+        val next = userPreferences.value.dictationLanguage.next()
+        viewModelScope.launch {
+            prefsRepository.setDictationLanguage(next)
+            _snackbarMessage.value = "Язык диктовки: ${next.displayLabel}"
+        }
+    }
+
+    fun syncCurrentGoogleAccount(user: FirebaseUser?) {
+        if (user == null) return
+        viewModelScope.launch {
+            prefsRepository.upsertSavedAccount(
+                SavedGoogleAccount(
+                    uid = user.uid,
+                    email = user.email.orEmpty(),
+                    displayName = user.displayName.orEmpty(),
+                    photoUrl = user.photoUrl?.toString(),
+                    lastActiveEpochMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun removeSavedAccount(uid: String) {
+        viewModelScope.launch { prefsRepository.removeSavedAccount(uid) }
+    }
+
+    fun bookmarkMessage(message: ChatMessage) {
+        val raw = message.text.trim()
+        if (raw.isEmpty()) return
+        val firstLine = raw.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+            .replace(Regex("^[#>*\\s`]+"), "")
+            .take(56)
+            .ifBlank { "Сохраненный ответ" }
+        viewModelScope.launch {
+            prefsRepository.addBookmarkedReply(
+                BookmarkedReply(
+                    title = firstLine,
+                    fullText = raw,
+                    modelId = message.modelUsed.ifBlank { _workspaceConfig.value.model.modelId }
+                )
+            )
+            _snackbarMessage.value = "Ответ сохранен в Закладки"
+        }
+    }
+
+    fun deleteBookmarkedReply(replyId: String) {
+        viewModelScope.launch { prefsRepository.deleteBookmarkedReply(replyId) }
+    }
+
+    fun resetTodayUsageStats() {
+        viewModelScope.launch {
+            prefsRepository.resetTodayUsageStats()
+            _snackbarMessage.value = "Дневной счетчик лимитов сброшен"
+        }
     }
 
     fun refreshMediaCacheSize() {

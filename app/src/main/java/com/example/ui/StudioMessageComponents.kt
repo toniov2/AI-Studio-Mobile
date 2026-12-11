@@ -1,9 +1,17 @@
 package com.example.ui
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -14,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,14 +42,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AltRoute
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
@@ -49,36 +65,42 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +109,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -97,6 +120,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.media.LocalMediaCache
 import com.example.media.formatFileSize
@@ -105,34 +130,43 @@ import com.example.model.AttachmentMeta
 import com.example.model.ChatMessage
 import com.example.model.DEFAULT_STARTER_CARDS
 import com.example.model.MessageTelemetry
-import com.example.model.StarterPromptCard
-import com.example.model.StudioImageModelOption
-import com.example.model.StudioModelOption
-import java.io.File
-import java.util.Locale
-
-import android.content.Intent
-import androidx.compose.material.icons.outlined.AltRoute
-import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import com.example.model.QUICK_FOLLOW_UP_ACTIONS
 import com.example.model.QuickFollowUpAction
+import com.example.model.SparkModelQuotaSpec
+import com.example.model.StarterPromptCard
+import com.example.model.StudioAppPlatform
+import com.example.model.StudioImageModelOption
+import com.example.model.StudioModelOption
+import com.example.model.StudioRunMode
+import com.example.model.StudioUsageStats
 import com.example.model.ToolCallTrace
+import com.example.ui.theme.AnimatedVoiceEqualizerBars
+import com.example.ui.theme.ExpressiveCoralBadge
+import com.example.ui.theme.ExpressiveLivingShapeBadge
+import com.example.ui.theme.ExpressiveOnCoralBadge
+import com.example.ui.theme.ExpressiveOnPlumContainer
+import com.example.ui.theme.ExpressiveOnSapphireBadge
+import com.example.ui.theme.ExpressiveOnTealBadge
+import com.example.ui.theme.ExpressivePlumContainer
+import com.example.ui.theme.ExpressiveSapphireBadge
+import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveStaggeredReveal
-import com.example.ui.theme.GeminiCyan
+import com.example.ui.theme.ExpressiveTealBadge
 import com.example.ui.theme.GeminiEmerald
 import com.example.ui.theme.GeminiPulseDot
+import com.example.ui.theme.NeighborBounceState
 import com.example.ui.theme.StudioCodeTextStyle
 import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.expressivePress
+import com.example.ui.theme.floatingDrift
+import com.example.ui.theme.neighborBounce
+import com.example.ui.theme.rememberAnimatedCounter
 import com.example.ui.theme.rememberGeminiAuroraBrush
+import com.example.ui.theme.rememberNeighborBounceState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
 
 data class FullscreenImagePayload(
     val bitmap: Bitmap,
@@ -140,149 +174,392 @@ data class FullscreenImagePayload(
     val title: String
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EmptyStudioWorkspace(
     modelOption: StudioModelOption,
+    runMode: StudioRunMode = StudioRunMode.CHAT,
+    appPlatform: StudioAppPlatform = StudioAppPlatform.REACT,
+    usageStats: StudioUsageStats = StudioUsageStats(),
     onStarterCardClick: (StarterPromptCard) -> Unit,
+    onSelectAppPlatform: (StudioAppPlatform) -> Unit = {},
+    onApplyAppTemplate: (StudioAppPlatform) -> Unit = {},
     onOpenSettings: () -> Unit,
-    onOpenPreview: () -> Unit = {}
+    onOpenPreview: () -> Unit = {},
+    onOpenQuotaProfile: () -> Unit = {}
 ) {
-    val heroAurora = rememberGeminiAuroraBrush(active = true, alpha = 0.72f)
-    LazyColumn(
-        modifier = Modifier
-            .widthIn(max = 800.dp)
-            .fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item {
-            ExpressiveStaggeredReveal(index = 0) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.2.dp, heroAurora),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_studio_hero),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            alpha = 0.24f,
-                            modifier = Modifier.matchParentSize()
-                        )
-                        Box(
+    val topClusterBounce = rememberNeighborBounceState()
+    val starterBounce = rememberNeighborBounceState()
+    val modelSpec = SparkModelQuotaSpec.forModelId(modelOption.modelId)
+    val remainingToday = usageStats.remainingRpdEstimate(modelOption.modelId)
+    val animatedRemaining = rememberAnimatedCounter(remainingToday)
+    val targetQuotaRatio = (remainingToday.toFloat() / modelSpec.rpdLimit.coerceAtLeast(1)).coerceIn(0.04f, 1f)
+    val animatedQuotaRatio by animateFloatAsState(
+        targetValue = targetQuotaRatio,
+        animationSpec = StudioMotion.gentleSpatialSpring(),
+        label = "emptyQuotaRatio"
+    )
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTwoColumnGrid = maxWidth >= 600.dp
+        val cardPairs = remember { DEFAULT_STARTER_CARDS.chunked(2) }
+
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 860.dp)
+                .align(Alignment.TopCenter)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // PixelPlay top utility badge row: [ β v1.5 • Spark ]        ( ⚡ ) ( ⚙ )
+            item(key = "pixelplay_top_badge_row") {
+                ExpressiveStaggeredReveal(index = 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = onOpenQuotaProfile,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .matchParentSize()
+                                .neighborBounce(topClusterBounce, 0)
+                                .testTag("empty_beta_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                GeminiPulseDot(color = GeminiEmerald, size = 7.dp)
+                                Text(
+                                    text = "β v${BuildConfig.VERSION_NAME} • Spark",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = onOpenQuotaProfile,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .neighborBounce(topClusterBounce, 1)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Bolt,
+                                        contentDescription = "Лимиты и аккаунт",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = onOpenSettings,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .neighborBounce(topClusterBounce, 2)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Tune,
+                                        contentDescription = "Параметры запуска",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PixelPlay Stacked Editorial Title + Floating Circular Action Button
+            item(key = "pixelplay_hero_title_row") {
+                ExpressiveStaggeredReveal(index = 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "AI\nСтудия",
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    lineHeight = 38.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "${modelOption.displayName} • без подписки",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Surface(
+                            onClick = onOpenPreview,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .size(58.dp)
+                                .expressivePress(pressedScale = 0.88f)
+                                .testTag("empty_open_preview_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Visibility,
+                                    contentDescription = "Открыть Live Превью",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(25.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PixelPlay Floating Geometric Shape Cluster (5 interactive drifting expressive shapes)
+            item(key = "pixelplay_floating_cluster") {
+                ExpressiveStaggeredReveal(index = 2) {
+                    PixelPlayHeroFloatingCluster(
+                        onClickStarterIndex = { idx ->
+                            DEFAULT_STARTER_CARDS.getOrNull(idx)?.let(onStarterCardClick)
+                        },
+                        onOpenPreview = onOpenPreview
+                    )
+                }
+            }
+
+            // PixelPlay Horizontal Pastel Gradient Highlight Banner + Overlapping Mini Shapes
+            item(key = "pixelplay_gradient_banner") {
+                ExpressiveStaggeredReveal(index = 3) {
+                    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+                    val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
+                    val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expressivePress()
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable(onClick = onOpenQuotaProfile)
+                            .testTag("empty_quota_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
-                                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.76f)
+                                            primaryContainer,
+                                            tertiaryContainer.copy(alpha = 0.92f),
+                                            secondaryContainer
                                         )
                                     )
                                 )
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(15.dp),
-                                    border = BorderStroke(1.dp, heroAurora),
-                                    modifier = Modifier.size(52.dp)
+                                Text(
+                                    text = "SPARK • БЕСПЛАТНЫЙ ТАРИФ",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "Осталось ~$animatedRemaining / ${modelSpec.rpdLimit} запр. • ${modelOption.shortBadge}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                LinearProgressIndicator(
+                                    progress = { animatedQuotaRatio },
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f),
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.85f)
+                                        .height(5.dp)
+                                        .clip(CircleShape)
+                                )
+                            }
+
+                            // Overlapping trio of PixelPlay mini Expressive shapes
+                            Box(
+                                modifier = Modifier
+                                    .width(84.dp)
+                                    .height(42.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                ExpressiveLivingShapeBadge(
+                                    shape = ExpressiveShapes.ScallopFlower,
+                                    containerColor = ExpressivePlumContainer,
+                                    size = 34.dp,
+                                    rotationDegreesAmplitude = 10f,
+                                    modifier = Modifier.offset(x = (-42).dp)
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_studio_mark),
-                                        contentDescription = "Логотип AI Studio",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = ExpressiveOnPlumContainer,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .offset(x = (-20).dp)
                                 ) {
-                                    Text(
-                                        text = "AI Studio Workspace",
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        GeminiPulseDot(color = GeminiEmerald, size = 7.dp)
-                                        Text(
-                                            text = "Активная модель: ${modelOption.displayName}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Bolt,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ExpressiveCoralBadge,
+                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_studio_symbol),
+                                            contentDescription = null,
+                                            tint = ExpressiveOnCoralBadge,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
 
+            // Google AI Studio App Builder Quick Platform Shelf (React / Android / Node.js / Web)
+            item(key = "app_builder_platform_shelf") {
+                ExpressiveStaggeredReveal(index = 4) {
+                    val platformBounce = rememberNeighborBounceState()
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (runMode == StudioRunMode.APP_BUILDER) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("empty_app_builder_shelf")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    onClick = onOpenPreview,
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    border = BorderStroke(1.dp, heroAurora),
-                                    modifier = Modifier
-                                        .expressivePress()
-                                        .testTag("empty_open_preview_button")
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    Icon(
+                                        imageVector = Icons.Outlined.Apps,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "AI Studio Build • Создание приложений",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                if (runMode == StudioRunMode.APP_BUILDER) {
+                                    TextButton(
+                                        onClick = { onApplyAppTemplate(appPlatform) },
+                                        modifier = Modifier.height(30.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Visibility,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(16.dp)
-                                        )
                                         Text(
-                                            text = "Превью проекта",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            text = "Шаблон",
+                                            style = MaterialTheme.typography.labelSmall
                                         )
                                     }
                                 }
-                                Surface(
-                                    onClick = onOpenSettings,
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.expressivePress()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StudioAppPlatform.entries.forEachIndexed { idx, platform ->
+                                    val selected = runMode == StudioRunMode.APP_BUILDER && appPlatform == platform
+                                    Surface(
+                                        onClick = {
+                                            onSelectAppPlatform(platform)
+                                            onApplyAppTemplate(platform)
+                                        },
+                                        shape = CircleShape,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier
+                                            .neighborBounce(platformBounce, idx)
+                                            .testTag("empty_platform_${platform.name.lowercase()}")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Tune,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
                                         Text(
-                                            text = "Tools",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            text = platform.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         )
                                     }
                                 }
@@ -291,90 +568,349 @@ fun EmptyStudioWorkspace(
                     }
                 }
             }
-        }
 
-        item {
-            ExpressiveStaggeredReveal(index = 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Быстрый старт",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    TextButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.expressivePress()
+            // PixelPlay Stadium Pill Starter Rows
+            if (isTwoColumnGrid) {
+                itemsIndexed(cardPairs, key = { rowIdx, _ -> "row_$rowIdx" }) { rowIdx, pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Tune,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Настройки и Tools")
+                        pair.forEachIndexed { colIdx, card ->
+                            val globalIndex = rowIdx * 2 + colIdx
+                            PixelPlayStarterPillRow(
+                                card = card,
+                                index = globalIndex,
+                                highlighted = globalIndex == 0,
+                                bounceState = starterBounce,
+                                onClick = { onStarterCardClick(card) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
+                }
+            } else {
+                itemsIndexed(
+                    items = DEFAULT_STARTER_CARDS,
+                    key = { idx, card -> "${idx}_${card.title}" }
+                ) { index, card ->
+                    PixelPlayStarterPillRow(
+                        card = card,
+                        index = index,
+                        highlighted = index == 0,
+                        bounceState = starterBounce,
+                        onClick = { onStarterCardClick(card) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelPlayHeroFloatingCluster(
+    onClickStarterIndex: (Int) -> Unit,
+    onOpenPreview: () -> Unit
+) {
+    val clusterBounce = rememberNeighborBounceState()
+    val auroraBrush = rememberGeminiAuroraBrush(active = true, alpha = 0.85f)
+    val scallopTransition = rememberInfiniteTransition(label = "scallopSpin")
+    val continuousSpin by scallopTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 28_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scallopSpinDeg"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(228.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        // 1. Center large tilted stadium pill (-34° angle) — Live Preview
+        Surface(
+            onClick = onOpenPreview,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.5.dp, auroraBrush),
+            modifier = Modifier
+                .width(114.dp)
+                .height(164.dp)
+                .floatingDrift(amplitudeDp = 5f, durationMs = 4200, rotationAmplitudeDeg = 1.8f)
+                .graphicsLayer { rotationZ = -32f }
+                .neighborBounce(clusterBounce, 2)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_studio_hero),
+                    contentDescription = "Центральное превью AI Studio",
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.72f,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.42f)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer { rotationZ = 32f },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_studio_symbol),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Text(
+                        text = "Превью",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
                 }
             }
         }
 
-        itemsIndexed(
-            items = DEFAULT_STARTER_CARDS,
-            key = { idx, card -> "${idx}_${card.title}" }
-        ) { index, card ->
-            val icon = when (card.kindHint) {
-                "FUNCTIONS" -> Icons.Outlined.Functions
-                "SEARCH" -> Icons.Outlined.Search
-                "CODE" -> Icons.Outlined.Code
-                "COMPARE" -> Icons.AutoMirrored.Outlined.CompareArrows
-                "IMAGE_GEN" -> Icons.Outlined.AutoFixHigh
-                "JSON" -> Icons.Outlined.DataObject
-                "DOC" -> Icons.Outlined.Description
-                else -> Icons.Outlined.AutoAwesome
+        // 2. Top-left small floating circle — Google Search
+        Surface(
+            onClick = { onClickStarterIndex(0) },
+            shape = CircleShape,
+            color = ExpressiveTealBadge,
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = 12.dp, y = 12.dp)
+                .size(56.dp)
+                .floatingDrift(amplitudeDp = 6f, durationMs = 3500, phaseReverse = true, rotationAmplitudeDeg = 4f)
+                .neighborBounce(clusterBounce, 0)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "Быстрый поиск Google",
+                    tint = ExpressiveOnTealBadge,
+                    modifier = Modifier.size(24.dp)
+                )
             }
-            ExpressiveStaggeredReveal(index = index + 2) {
-                Card(
-                    onClick = { onStarterCardClick(card) },
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressivePress()
+        }
+
+        // 3. Middle-right vivid Coral circle — Nano Banana Photo AI
+        Surface(
+            onClick = { onClickStarterIndex(3) },
+            shape = CircleShape,
+            color = ExpressiveCoralBadge,
+            shadowElevation = 5.dp,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .offset(x = (-10).dp, y = (-8).dp)
+                .size(62.dp)
+                .floatingDrift(amplitudeDp = 7f, durationMs = 3900, rotationAmplitudeDeg = 5f)
+                .neighborBounce(clusterBounce, 3)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.AutoFixHigh,
+                    contentDescription = "Фото AI Nano Banana",
+                    tint = ExpressiveOnCoralBadge,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+
+        // 4. Bottom-left tilted rounded square — Code & Live HTML
+        Surface(
+            onClick = { onClickStarterIndex(1) },
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .offset(x = 18.dp, y = (-8).dp)
+                .size(72.dp)
+                .floatingDrift(amplitudeDp = 4.5f, durationMs = 4400, phaseReverse = true, rotationAmplitudeDeg = 2f)
+                .graphicsLayer { rotationZ = -13f }
+                .neighborBounce(clusterBounce, 1)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.graphicsLayer { rotationZ = 13f }
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Code,
+                    contentDescription = "Код и Live Превью",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+
+        // 5. Bottom-right rotating ScallopFlower seal — Functions & Math
+        Surface(
+            onClick = { onClickStarterIndex(2) },
+            shape = ExpressiveShapes.ScallopFlower,
+            color = ExpressiveSapphireBadge,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = (-18).dp, y = (-4).dp)
+                .size(84.dp)
+                .floatingDrift(amplitudeDp = 5f, durationMs = 4600, rotationAmplitudeDeg = 0f)
+                .graphicsLayer { rotationZ = continuousSpin }
+                .neighborBounce(clusterBounce, 4)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.graphicsLayer { rotationZ = -continuousSpin }
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Functions,
+                    contentDescription = "Живые функции и калькулятор",
+                    tint = ExpressiveOnSapphireBadge,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelPlayStarterPillRow(
+    card: StarterPromptCard,
+    index: Int,
+    highlighted: Boolean,
+    bounceState: NeighborBounceState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val icon = when (card.kindHint) {
+        "FUNCTIONS" -> Icons.Outlined.Functions
+        "SEARCH" -> Icons.Outlined.Search
+        "APP_BUILDER", "CODE" -> Icons.Outlined.Code
+        "COMPARE" -> Icons.AutoMirrored.Outlined.CompareArrows
+        "IMAGE_GEN" -> Icons.Outlined.AutoFixHigh
+        "JSON" -> Icons.Outlined.DataObject
+        "DOC" -> Icons.Outlined.Description
+        else -> Icons.Outlined.AutoAwesome
+    }
+    val (badgeContainer, badgeTint) = when (index % 4) {
+        0 -> MaterialTheme.colorScheme.surface.copy(alpha = 0.22f) to MaterialTheme.colorScheme.onPrimaryContainer
+        1 -> ExpressivePlumContainer to ExpressiveOnPlumContainer
+        2 -> ExpressiveTealBadge to ExpressiveOnTealBadge
+        else -> ExpressiveCoralBadge to ExpressiveOnCoralBadge
+    }
+
+    val containerColor = if (highlighted) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val titleColor = if (highlighted) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val subtitleColor = if (highlighted) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    ExpressiveStaggeredReveal(index = index + 4, modifier = modifier) {
+        Surface(
+            onClick = onClick,
+            color = containerColor,
+            shape = CircleShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .neighborBounce(bounceState, index)
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = badgeContainer,
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = card.title,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = card.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = badgeTint,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = card.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = card.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (highlighted) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreHoriz,
+                        contentDescription = null,
+                        tint = titleColor.copy(alpha = 0.7f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = if (highlighted) {
+                        MaterialTheme.colorScheme.surface
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                            contentDescription = "Запустить ${card.title}",
+                            tint = if (highlighted) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
                 }
             }
@@ -398,7 +934,9 @@ fun MessageFeed(
     onEditUserMessage: (ChatMessage) -> Unit,
     onDeleteMessage: (ChatMessage) -> Unit,
     onForkFromMessage: (ChatMessage) -> Unit = {},
+    onBookmarkMessage: (ChatMessage) -> Unit = {},
     onInspectMessage: (ChatMessage, MessageTelemetry?) -> Unit = { _, _ -> },
+    onOpenMessageActions: (ChatMessage, MessageTelemetry?) -> Unit = { _, _ -> },
     onQuickFollowUp: (QuickFollowUpAction) -> Unit = {},
     onChooseCompareCandidate: (CompareCandidateState) -> Unit,
     onDismissCompare: () -> Unit,
@@ -478,26 +1016,33 @@ fun MessageFeed(
                                 onOpenImage = onOpenImage,
                                 onRegenerate = onRegenerate,
                                 onFork = { onForkFromMessage(msg) },
-                                onInspect = { onInspectMessage(msg, messageTelemetry[msg.id]) }
+                                onBookmark = { onBookmarkMessage(msg) },
+                                onInspect = { onInspectMessage(msg, messageTelemetry[msg.id]) },
+                                onOpenActionSheet = { onOpenMessageActions(msg, messageTelemetry[msg.id]) }
                             )
                             if (isLastModel && !isBusy && compareState == null && msg.text.isNotBlank()) {
+                                val followUpBounce = rememberNeighborBounceState()
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    QUICK_FOLLOW_UP_ACTIONS.forEach { action ->
-                                        AssistChip(
+                                    QUICK_FOLLOW_UP_ACTIONS.forEachIndexed { idx, action ->
+                                        Surface(
                                             onClick = { onQuickFollowUp(action) },
-                                            label = {
-                                                Text(
-                                                    text = action.label,
-                                                    style = MaterialTheme.typography.labelMedium
-                                                )
-                                            },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                             modifier = Modifier
-                                                .expressivePress()
+                                                .neighborBounce(followUpBounce, idx)
                                                 .testTag("follow_up_${action.id}")
-                                        )
+                                        ) {
+                                            Text(
+                                                text = action.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -541,7 +1086,7 @@ fun MessageFeed(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        GeminiPulseDot(color = GeminiCyan, size = 10.dp)
+                                        GeminiPulseDot(color = MaterialTheme.colorScheme.tertiary, size = 10.dp)
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(18.dp),
                                             strokeWidth = 2.dp
@@ -1288,12 +1833,15 @@ private fun ModelMessageCard(
     onOpenImage: (FullscreenImagePayload) -> Unit,
     onRegenerate: () -> Unit,
     onFork: () -> Unit = {},
-    onInspect: () -> Unit = {}
+    onBookmark: () -> Unit = {},
+    onInspect: () -> Unit = {},
+    onOpenActionSheet: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     var copied by remember { mutableStateOf(false) }
+    val actionBounce = rememberNeighborBounceState()
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -1355,13 +1903,33 @@ private fun ModelMessageCard(
                     if (isStreaming) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            GeminiPulseDot(color = GeminiCyan, size = 7.dp)
+                            AnimatedVoiceEqualizerBars(
+                                color = MaterialTheme.colorScheme.tertiary,
+                                barCount = 3,
+                                maxHeight = 13.dp
+                            )
                             Text(
                                 text = "поток",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                    } else if (isSpeaking) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AnimatedVoiceEqualizerBars(
+                                color = MaterialTheme.colorScheme.primary,
+                                barCount = 4,
+                                maxHeight = 14.dp
+                            )
+                            Text(
+                                text = "озвучка",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     } else if (telemetry != null && (telemetry.durationMs > 0L || telemetry.tokenUsage != null)) {
@@ -1398,6 +1966,7 @@ private fun ModelMessageCard(
                             onClick = onToggleSpeak,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .neighborBounce(actionBounce, 0)
                                 .testTag("tts_button_$messageId")
                         ) {
                             Icon(
@@ -1422,6 +1991,7 @@ private fun ModelMessageCard(
                             },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .neighborBounce(actionBounce, 1)
                                 .testTag("copy_model_msg_button_$messageId")
                         ) {
                             Icon(
@@ -1432,6 +2002,19 @@ private fun ModelMessageCard(
                             )
                         }
                         if (showActions) {
+                            IconButton(
+                                onClick = onBookmark,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .neighborBounce(actionBounce, 2)
+                                    .testTag("bookmark_model_msg_button_$messageId")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BookmarkAdd,
+                                    contentDescription = "Сохранить ответ в закладки",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             IconButton(
                                 onClick = {
                                     runCatching {
@@ -1444,6 +2027,7 @@ private fun ModelMessageCard(
                                 },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
+                                    .neighborBounce(actionBounce, 3)
                                     .testTag("share_model_msg_button_$messageId")
                             ) {
                                 Icon(
@@ -1456,10 +2040,11 @@ private fun ModelMessageCard(
                                 onClick = onFork,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
+                                    .neighborBounce(actionBounce, 4)
                                     .testTag("fork_model_msg_button_$messageId")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.AltRoute,
+                                    imageVector = Icons.AutoMirrored.Outlined.AltRoute,
                                     contentDescription = "Ответвить чат с этого места",
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1468,6 +2053,7 @@ private fun ModelMessageCard(
                                 onClick = onInspect,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
+                                    .neighborBounce(actionBounce, 5)
                                     .testTag("inspect_model_msg_button_$messageId")
                             ) {
                                 Icon(
@@ -1482,6 +2068,7 @@ private fun ModelMessageCard(
                                 onClick = onRegenerate,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
+                                    .neighborBounce(actionBounce, 6)
                                     .testTag("regenerate_model_msg_button_$messageId")
                             ) {
                                 Icon(
@@ -1489,6 +2076,26 @@ private fun ModelMessageCard(
                                     contentDescription = "Повторить генерацию",
                                     modifier = Modifier.size(18.dp)
                                 )
+                            }
+                        }
+                        if (showActions) {
+                            Surface(
+                                onClick = onOpenActionSheet,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .neighborBounce(actionBounce, 7)
+                                    .testTag("more_actions_model_msg_button_$messageId")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.MoreVert,
+                                        contentDescription = "Быстрое меню действий",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }

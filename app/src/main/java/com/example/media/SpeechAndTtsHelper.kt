@@ -19,6 +19,7 @@ class SpeechDictationController(private val context: Context) {
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
     fun startListening(
+        languageTag: String? = null,
         onPartialResult: (String) -> Unit,
         onFinalResult: (String) -> Unit,
         onError: (String) -> Unit,
@@ -74,10 +75,11 @@ class SpeechDictationController(private val context: Context) {
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
 
+            val resolvedLang = languageTag?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedLang)
             }
             recognizer.startListening(intent)
             true
@@ -166,7 +168,7 @@ class StudioTtsController(context: Context) {
         }
 
         val hasCyrillic = cleanText.any { it in '\u0400'..'\u04FF' }
-        val targetLocale = if (hasCyrillic) Locale("ru", "RU") else Locale.US
+        val targetLocale = if (hasCyrillic) Locale.forLanguageTag("ru-RU") else Locale.US
         val langResult = engine.setLanguage(targetLocale)
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             engine.language = Locale.getDefault()

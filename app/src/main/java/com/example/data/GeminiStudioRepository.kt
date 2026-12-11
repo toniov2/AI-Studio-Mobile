@@ -13,6 +13,7 @@ import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
 import com.example.model.MessageTelemetry
 import com.example.model.PendingAttachment
+import com.example.model.StudioAppPlatform
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
@@ -25,6 +26,7 @@ import com.example.model.ToolCallTrace
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.ai.type.AspectRatio
 import com.google.firebase.ai.type.CodeExecutionResultPart
 import com.google.firebase.ai.type.Content
@@ -51,26 +53,26 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "GeminiStudioRepo"
 private const val DEFAULT_PRIMARY_TIMEOUT_MS = 35_000L
-private const val COMPLEX_PRIMARY_TIMEOUT_MS = 50_000L
+private const val COMPLEX_PRIMARY_TIMEOUT_MS = 55_000L
+private const val APP_BUILDER_PRIMARY_TIMEOUT_MS = 70_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
 private const val MAX_FUNCTION_CALL_ROUNDS = 4
 
 private fun resolvePrimaryTimeoutMs(params: StudioInferenceParams): Long {
-    return if (
+    return when {
+        params.appPlatform != null -> APP_BUILDER_PRIMARY_TIMEOUT_MS
         params.thinkingLevel == StudioThinkingLevel.HIGH ||
-        params.enableCodeExecution ||
-        params.enableFunctionCalling
-    ) {
-        COMPLEX_PRIMARY_TIMEOUT_MS
-    } else {
-        DEFAULT_PRIMARY_TIMEOUT_MS
+            params.enableCodeExecution ||
+            params.enableFunctionCalling -> COMPLEX_PRIMARY_TIMEOUT_MS
+        else -> DEFAULT_PRIMARY_TIMEOUT_MS
     }
 }
 
@@ -104,7 +106,8 @@ data class StudioInferenceParams(
     val enabledBuiltinTools: Set<BuiltinToolId> = BuiltinToolId.entries.toSet(),
     val customFunctions: List<CustomFunctionDef> = emptyList(),
     val fewShotExamples: List<FewShotExample> = emptyList(),
-    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD
+    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD,
+    val appPlatform: StudioAppPlatform? = null
 )
 
 sealed interface StreamEvent {
@@ -177,18 +180,81 @@ class GeminiStudioRepository {
         return tools
     }
 
+    internal fun buildEffectiveSystemInstruction(params: StudioInferenceParams): String {
+        val userSys = params.systemInstruction.trim()
+        val platform = params.appPlatform ?: return userSys
+        val builderDirectives = when (platform) {
+            StudioAppPlatform.REACT -> """
+                Стек: React 18 (JSX), функциональные компоненты и хуки, современный адаптивный CSS.
+                Обязательно выведи структурированный проект файлами:
+                1. `package.json`
+                2. `src/styles.css`
+                3. `src/App.jsx` (чистый самодостаточный компонент App без сторонних недоступных пакетов, использующий стандартный React.useState/useEffect)
+                4. По возможности добавь единый автономный `index.html` с React 18 CDN / чистым рабочим рендером для мгновенного Live Preview.
+            """.trimIndent()
+            StudioAppPlatform.ANDROID -> """
+                Стек: Android Kotlin + Jetpack Compose + Material 3 + ViewModel (StateFlow).
+                Выведи полноценный модульный проект:
+                1. `app/build.gradle.kts`
+                2. `app/src/main/java/com/example/app/MainActivity.kt`
+                3. `app/src/main/java/com/example/app/ui/AppViewModel.kt`
+                4. `app/src/main/java/com/example/app/ui/AppScreen.kt`
+                5. Краткий `README.md` по запуску.
+                Также при желании добавь краткий интерактивный HTML-прототип экрана (`preview.html`) только если пользователь просит визуальное превью.
+            """.trimIndent()
+            StudioAppPlatform.NODE_JS -> """
+                Стек: Node.js (ESM), Express/Fastify, чистая архитектура маршрутов и валидация.
+                Выведи полноценный backend-проект файлами:
+                1. `package.json` (с `"type": "module"` и scripts)
+                2. `src/server.js`
+                3. `src/routes/api.js`
+                4. `.env.example`
+                5. `README.md` с примерами curl-запросов.
+            """.trimIndent()
+            StudioAppPlatform.HTML_WEB -> """
+                Стек: автономный Web-проект HTML5 + CSS3 + Vanilla JS без внешних сборщиков.
+                Выведи файлы:
+                1. `index.html` (или единый автономный `index.html` со встроенными стилями и JS для мгновенного запуска в Live Preview)
+                2. `styles.css`
+                3. `app.js`
+                Убедись, что интерфейс интерактивен и красиво адаптируется под телефон и планшет.
+            """.trimIndent()
+        }
+        val appBuilderHeader = """
+            Ты — архитектор приложений Google AI Studio Build (платформа: ${platform.label}).
+            Сначала дай краткое резюме архитектуры (2–3 предложения).
+            Затем выведи КАЖДЫЙ файл проекта отдельным блоком кода с точным именем файла перед блоком строго в формате:
+            ### `путь/к/файлу.ext`
+            ```язык
+            // полный рабочий код без пропусков
+            ```
+            $builderDirectives
+        """.trimIndent()
+
+        return if (userSys.isEmpty()) {
+            appBuilderHeader
+        } else {
+            "$appBuilderHeader\n\nДополнительные требования пользователя:\n$userSys"
+        }
+    }
+
     private fun buildChatModel(params: StudioInferenceParams): GenerativeModel {
         val safeLevel = params.model.coerceThinkingLevel(params.thinkingLevel)
-        val trimmedSystem = params.systemInstruction.trim()
+        val trimmedSystem = buildEffectiveSystemInstruction(params)
         val tools = buildToolsList(params)
         val stops = params.stopSequences.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
+        val requestedMaxTokens = if (params.appPlatform != null) {
+            maxOf(params.maxOutputTokens, 8192)
+        } else {
+            params.maxOutputTokens
+        }
 
         return Firebase.ai.generativeModel(
             modelName = params.model.modelId,
             generationConfig = generationConfig {
                 temperature = params.temperature.coerceIn(0.0, 2.0).toFloat()
                 topP = params.topP.coerceIn(0.05, 1.0).toFloat()
-                maxOutputTokens = params.maxOutputTokens.coerceIn(128, 16384)
+                maxOutputTokens = requestedMaxTokens.coerceIn(128, 16384)
                 if (stops.isNotEmpty()) {
                     stopSequences = stops
                 }
@@ -294,18 +360,57 @@ class GeminiStudioRepository {
         return false
     }
 
+    private fun isAppCheckOr403Failure(e: Throwable): Boolean {
+        val raw = buildString {
+            var cur: Throwable? = e
+            var depth = 0
+            while (cur != null && depth < 5) {
+                append(' ').append(cur.message.orEmpty())
+                cur = cur.cause
+                depth++
+            }
+        }
+        return raw.contains("app check", ignoreCase = true) ||
+            raw.contains("403") ||
+            raw.contains("attestation", ignoreCase = true)
+    }
+
+    private suspend fun refreshAppCheckTokenBestEffort(): Boolean {
+        return try {
+            withTimeout(8_000L) {
+                val token = FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
+                token.token.isNotBlank()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to force-refresh App Check token before retry: ${t.message}")
+            false
+        }
+    }
+
     suspend fun enhancePrompt(draftPrompt: String): Result<String> {
         val clean = draftPrompt.trim()
         if (clean.isEmpty()) {
             return Result.failure(IllegalArgumentException("Введите черновик промпта для улучшения."))
         }
+        suspend fun executeOnce(): String = withTimeout(18_000L) {
+            val buf = StringBuilder()
+            promptEnhancerModel.generateContentStream(clean).collect { chunk ->
+                buf.append(chunk.text.orEmpty())
+            }
+            buf.toString().trim()
+        }
         return try {
-            val improved = withTimeout(18_000L) {
-                val buf = StringBuilder()
-                promptEnhancerModel.generateContentStream(clean).collect { chunk ->
-                    buf.append(chunk.text.orEmpty())
+            val improved = try {
+                executeOnce()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (isAppCheckOr403Failure(e) && refreshAppCheckTokenBestEffort()) {
+                    executeOnce()
+                } else {
+                    throw e
                 }
-                buf.toString().trim()
             }
             if (improved.isBlank()) {
                 Result.failure(IllegalStateException("Не удалось улучшить промпт."))
@@ -335,6 +440,7 @@ class GeminiStudioRepository {
             params.maxOutputTokens == 4096 &&
             params.stopSequences.isEmpty() &&
             params.systemInstruction.isBlank() &&
+            params.appPlatform == null &&
             !params.enableGoogleSearch &&
             !params.enableUrlContext &&
             !params.enableCodeExecution &&
@@ -363,7 +469,7 @@ class GeminiStudioRepository {
             temperature = params.temperature,
             topP = params.topP,
             maxOutputTokens = params.maxOutputTokens,
-            runMode = "CHAT",
+            runMode = if (params.appPlatform != null) "APP_BUILDER:${params.appPlatform.name}" else "CHAT",
             messageCount = historyMessages.size,
             activeTools = buildList {
                 if (params.enableGoogleSearch) add("google_search")
@@ -528,7 +634,18 @@ class GeminiStudioRepository {
         var usedModelId = params.model.modelId
         val primaryTimeout = resolvePrimaryTimeoutMs(params)
         val resultText = try {
-            runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+            try {
+                runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (isAppCheckOr403Failure(e)) {
+                    Log.w(TAG, "Primary hit 403/App Check; force-refreshing token and retrying", e)
+                    refreshAppCheckTokenBestEffort()
+                    runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+                } else {
+                    throw e
+                }
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (fallbackModel == null) throw e
@@ -634,7 +751,17 @@ class GeminiStudioRepository {
         var usedModelId = params.model.modelId
         val primaryTimeout = resolvePrimaryTimeoutMs(params)
         val rawJson = try {
-            runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+            try {
+                runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (isAppCheckOr403Failure(e)) {
+                    refreshAppCheckTokenBestEffort()
+                    runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+                } else {
+                    throw e
+                }
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (fallbackModel == null) throw e
@@ -710,7 +837,7 @@ class GeminiStudioRepository {
             }
         }
 
-        val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
+        suspend fun runImageRequest() = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
             if (inputImages.isEmpty()) {
                 imageModel.generateContent(fullPrompt)
             } else {
@@ -722,6 +849,18 @@ class GeminiStudioRepository {
                     text(fullPrompt)
                 }
                 imageModel.generateContent(requestContent)
+            }
+        }
+
+        val response = try {
+            runImageRequest()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (isAppCheckOr403Failure(e)) {
+                refreshAppCheckTokenBestEffort()
+                runImageRequest()
+            } else {
+                throw e
             }
         }
 
@@ -764,8 +903,16 @@ class GeminiStudioRepository {
             val allContents = mapFewShotToSdk(params.fewShotExamples) +
                 mapHistoryToSdk(historyMessages) +
                 buildMultimodalUserContent(promptText, attachments)
-            val resp = withTimeout(10_000L) {
-                model.countTokens(allContents)
+            val resp = try {
+                withTimeout(10_000L) { model.countTokens(allContents) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (isAppCheckOr403Failure(e)) {
+                    refreshAppCheckTokenBestEffort()
+                    withTimeout(10_000L) { model.countTokens(allContents) }
+                } else {
+                    throw e
+                }
             }
             Result.success(resp.totalTokens)
         } catch (e: CancellationException) {
@@ -785,12 +932,13 @@ class GeminiStudioRepository {
             e is QuotaExceededException || raw.contains("429") ->
                 "Превышен лимит запросов (429). Подождите несколько секунд или переключитесь на Gemini 3.5 Flash-Lite."
             raw.contains("403") || raw.contains("app check", ignoreCase = true) -> {
-                val detail = raw.trim().take(180)
-                if (detail.isNotBlank()) {
+                val detail = raw.trim().take(150)
+                val base = if (detail.isNotBlank()) {
                     "Ошибка доступа / App Check (403): $detail"
                 } else {
-                    "Ошибка доступа / App Check (403). Проверьте подключение к Firebase и актуальность конфигурации."
+                    "Ошибка доступа / App Check (403)."
                 }
+                "$base\nСовет: проверьте точное время на устройстве, VPN и Google Play Сервисы или нажмите «Обновить токен App Check» в Профиле."
             }
             raw.contains("503") || raw.contains("unavailable", ignoreCase = true) || raw.contains("overloaded", ignoreCase = true) ->
                 "Сервер Gemini временно перегружен (503). Повторите запрос через пару секунд или выберите Flash-Lite."

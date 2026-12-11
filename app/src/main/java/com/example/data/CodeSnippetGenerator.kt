@@ -3,6 +3,7 @@ package com.example.data
 import com.example.model.FewShotExample
 import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
+import com.example.model.StudioAppPlatform
 import com.example.model.StudioAspectRatio
 import com.example.model.StudioImageModelOption
 import com.example.model.StudioImageResolution
@@ -40,7 +41,8 @@ data class CodeExportConfig(
     val enableFunctionCalling: Boolean = false,
     val fewShotExamples: List<FewShotExample> = emptyList(),
     val imageStylePreset: StudioImageStylePreset = StudioImageStylePreset.NONE,
-    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD
+    val safetyPreset: StudioSafetyPreset = StudioSafetyPreset.STANDARD,
+    val appPlatform: StudioAppPlatform = StudioAppPlatform.REACT
 )
 
 object CodeSnippetGenerator {

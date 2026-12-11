@@ -150,7 +150,7 @@ object StudioToolsEngine {
             BuiltinToolId.DATETIME.functionName -> {
                 val now = Date()
                 val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US)
-                val readableFmt = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm:ss", Locale("ru", "RU"))
+                val readableFmt = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm:ss", Locale.forLanguageTag("ru-RU"))
                 val tz = TimeZone.getDefault()
                 buildJsonObject {
                     put("iso", isoFmt.format(now))

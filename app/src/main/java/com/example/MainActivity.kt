@@ -1,9 +1,12 @@
 package com.example
 
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -77,14 +80,22 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
 
         enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
 
         setContent {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
             val themeRepo = remember(context) { ThemePreferencesRepository(context.applicationContext) }
             val themeMode by themeRepo.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val dynamicColorsEnabled by themeRepo.dynamicColorsEnabled.collectAsStateWithLifecycle(initialValue = true)
 
-            AIStudioTheme(themeMode = themeMode) {
+            AIStudioTheme(
+                themeMode = themeMode,
+                dynamicColor = dynamicColorsEnabled
+            ) {
                 AppContent(
                     themeRepo = themeRepo,
                     themeMode = themeMode,

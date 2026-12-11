@@ -27,14 +27,13 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +50,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -66,6 +65,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.BuildConfig
 import com.example.R
@@ -73,14 +73,22 @@ import com.example.auth.AuthDiagnosticInfo
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.collectAuthDiagnostics
 import com.example.auth.onGoogleSignInClicked
+import com.example.ui.theme.ExpressiveCoralBadge
+import com.example.ui.theme.ExpressiveLivingShapeBadge
+import com.example.ui.theme.ExpressiveOnCoralBadge
+import com.example.ui.theme.ExpressiveOnPlumContainer
+import com.example.ui.theme.ExpressiveOnSapphireBadge
+import com.example.ui.theme.ExpressivePlumContainer
+import com.example.ui.theme.ExpressiveSapphireBadge
+import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveStaggeredReveal
-import com.example.ui.theme.GeminiCyan
 import com.example.ui.theme.GeminiEmerald
-import com.example.ui.theme.GeminiSapphire
+import com.example.ui.theme.GeminiPulseDot
 import com.example.ui.theme.StudioCodeTextStyle
-import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.expressivePress
-import com.example.ui.theme.rememberGeminiAuroraBrush
+import com.example.ui.theme.floatingDrift
+import com.example.ui.theme.neighborBounce
+import com.example.ui.theme.rememberNeighborBounceState
 
 @Composable
 fun AuthScreen(
@@ -96,6 +104,7 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
     val diagnostics = remember(context) { collectAuthDiagnostics(context) }
+    val ctaBounce = rememberNeighborBounceState()
 
     LaunchedEffect(Unit) {
         autoSignInJob = attemptAutoSignIn(
@@ -112,24 +121,17 @@ fun AuthScreen(
         )
     }
 
-    val heroAurora = rememberGeminiAuroraBrush(active = true, alpha = 0.65f)
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.background,
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        )
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            GeminiSapphire.copy(alpha = 0.16f),
-                            GeminiCyan.copy(alpha = 0.06f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.14f),
-                        radius = size.maxDimension * 0.55f
-                    )
-                )
-            }
+            .background(bgBrush)
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
@@ -139,155 +141,164 @@ fun AuthScreen(
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Minimalist top status pill bar (PixelPlay x Android 17 style)
             ExpressiveStaggeredReveal(index = 0) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.2.dp, heroAurora),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_studio_hero),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            alpha = 0.30f,
-                            modifier = Modifier.matchParentSize()
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 22.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.size(56.dp)
+                            GeminiPulseDot(color = GeminiEmerald, size = 7.dp)
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME} • Spark",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    if (diagnostics.sha1MatchesDebugKeystore) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_studio_mark),
-                                    contentDescription = "Логотип AI Studio",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                                Icon(
+                                    imageVector = Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    tint = GeminiEmerald,
+                                    modifier = Modifier.size(14.dp)
                                 )
-                            }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.app_name),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    ) {
-                                        Text(
-                                            text = "v${BuildConfig.VERSION_NAME}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
                                 Text(
-                                    text = "Gemini Multimodal Workspace",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = "SHA-1 OK",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = GeminiEmerald
                                 )
-                                if (diagnostics.sha1MatchesDebugKeystore) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.CheckCircle,
-                                            contentDescription = null,
-                                            tint = GeminiEmerald,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = "Подпись SHA-1 подтверждена",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = GeminiEmerald
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
+            // Clean Editorial Hero: Refined smaller star mark + bold display title
             ExpressiveStaggeredReveal(index = 1) {
-                Text(
-                    text = stringResource(R.string.auth_subtitle),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            ExpressiveStaggeredReveal(index = 2) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = MaterialTheme.shapes.large
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    Surface(
+                        shape = ExpressiveShapes.Squircle,
+                        color = Color(0xFF08101D),
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .floatingDrift(amplitudeDp = 3f, durationMs = 3800, rotationAmplitudeDeg = 2f)
                     ) {
-                        AuthFeatureRow(
-                            icon = Icons.Outlined.AutoAwesome,
-                            title = "Полный Google AI Studio в телефоне и планшете",
-                            subtitle = "Поиск Google, URL-контекст, Live Превью, Think-шаги, Compare и JSON"
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_studio_mark),
+                            contentDescription = "Логотип AI Studio",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        AuthFeatureRow(
-                            icon = Icons.Outlined.PermMedia,
-                            title = "Мультимодальный ввод и генерация фото",
-                            subtitle = "Камера, фото, PDF/TXT, аудио, диктовка голосом и Nano Banana 2.1 (1K–4K)"
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.5).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center
                         )
-                        AuthFeatureRow(
-                            icon = Icons.Outlined.CloudSync,
-                            title = "Облачная синхронизация",
-                            subtitle = "История чатов, системные инструкции и пресеты в вашем аккаунте"
+                        Text(
+                            text = stringResource(R.string.auth_subtitle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Clean PixelPlay Stacked Rounded Cards (no wallpaper, no faint radial blob)
+            ExpressiveStaggeredReveal(index = 2) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AuthFeatureCard(
+                        icon = Icons.Outlined.Code,
+                        shape = ExpressiveShapes.ScallopFlower,
+                        containerColor = ExpressiveSapphireBadge,
+                        contentColor = ExpressiveOnSapphireBadge,
+                        title = "Сборка приложений как в AI Studio",
+                        subtitle = "Генерация проектов Android, React, Node.js и Live HTML Preview",
+                        topRadius = 22.dp,
+                        bottomRadius = 10.dp
+                    )
+                    AuthFeatureCard(
+                        icon = Icons.Outlined.PermMedia,
+                        shape = ExpressiveShapes.Clover,
+                        containerColor = ExpressivePlumContainer,
+                        contentColor = ExpressiveOnPlumContainer,
+                        title = "Мультимодальный чат и Nano Banana",
+                        subtitle = "Поиск Google, Python, JSON-схемы, диктовка и фото 1K–4K",
+                        topRadius = 10.dp,
+                        bottomRadius = 10.dp
+                    )
+                    AuthFeatureCard(
+                        icon = Icons.Outlined.CloudSync,
+                        shape = ExpressiveShapes.GemDiamond,
+                        containerColor = ExpressiveCoralBadge,
+                        contentColor = ExpressiveOnCoralBadge,
+                        title = "Бесплатный тариф Spark и Облако",
+                        subtitle = "Синхронизация чатов в аккаунте Google и контроль квоты",
+                        topRadius = 10.dp,
+                        bottomRadius = 22.dp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
 
             if (!diagnostics.sha1MatchesDebugKeystore) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Top
                     ) {
@@ -308,7 +319,7 @@ fun AuthScreen(
             AnimatedVisibility(visible = errorMessage != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 14.dp)
@@ -348,7 +359,7 @@ fun AuthScreen(
                     )
                 },
                 enabled = !isLoading,
-                shape = MaterialTheme.shapes.large,
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -356,6 +367,7 @@ fun AuthScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
+                    .neighborBounce(ctaBounce, 0, enabled = !isLoading)
                     .expressivePress(enabled = !isLoading)
                     .testTag("google_sign_in_button")
             ) {
@@ -371,6 +383,12 @@ fun AuthScreen(
                         style = MaterialTheme.typography.labelLarge
                     )
                 } else {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.auth_sign_in_google),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
@@ -406,16 +424,18 @@ fun AuthScreen(
                         )
                     },
                     enabled = !isLoading,
-                    shape = MaterialTheme.shapes.large,
+                    shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
+                        .neighborBounce(ctaBounce, 1, enabled = !isLoading)
                         .testTag("google_id_fallback_button")
                 ) {
                     Text("Альтернативный вход (Google ID)")
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = stringResource(R.string.auth_sync_hint),
@@ -424,7 +444,7 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             TextButton(
                 onClick = { showDiagnostics = true },
@@ -433,10 +453,13 @@ fun AuthScreen(
                 Icon(
                     imageVector = Icons.Outlined.BugReport,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Диагностика входа (SHA-1 / Firebase)")
+                Text(
+                    text = "Диагностика входа (SHA-1 / Firebase)",
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
         }
     }
@@ -446,6 +469,73 @@ fun AuthScreen(
             info = diagnostics,
             onDismiss = { showDiagnostics = false }
         )
+    }
+}
+
+@Composable
+private fun AuthFeatureCard(
+    icon: ImageVector,
+    shape: Shape,
+    containerColor: Color,
+    contentColor: Color,
+    title: String,
+    subtitle: String,
+    topRadius: androidx.compose.ui.unit.Dp,
+    bottomRadius: androidx.compose.ui.unit.Dp
+) {
+    Surface(
+        shape = RoundedCornerShape(
+            topStart = topRadius,
+            topEnd = topRadius,
+            bottomStart = bottomRadius,
+            bottomEnd = bottomRadius
+        ),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(
+                RoundedCornerShape(
+                    topStart = topRadius,
+                    topEnd = topRadius,
+                    bottomStart = bottomRadius,
+                    bottomEnd = bottomRadius
+                )
+            )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ExpressiveLivingShapeBadge(
+                shape = shape,
+                containerColor = containerColor,
+                size = 42.dp,
+                rotationDegreesAmplitude = 7f
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -569,43 +659,5 @@ private fun DiagnosticRow(label: String, value: String) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface
         )
-    }
-}
-
-@Composable
-private fun AuthFeatureRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String
-) {
-    Row(
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, shape = CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }

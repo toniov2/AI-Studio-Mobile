@@ -191,7 +191,7 @@ fun CodeBlockCard(
                 ) {
                     if (canPreview) {
                         IconButton(
-                            onClick = { previewHandler?.invoke(language, code) },
+                            onClick = { previewHandler(language, code) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("code_preview_button")

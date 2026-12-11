@@ -11,7 +11,7 @@
 [![Android API](https://img.shields.io/badge/API-24%2B%20(Target%2036)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![Firebase AI Logic](https://img.shields.io/badge/Firebase-AI%20Logic%20%26%20Firestore-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com)
 
-Полнофункциональное мобильное рабочее пространство Google AI Studio для моделей **Gemini** и **Nano Banana**: потоковый чат с рассуждениями, **Live Preview** проектов и HTML/SVG, **Сравнение A/B**, инструменты (`Google Search`, `URL Context`, `Python`, `Function Calling`), генерация 1K–4K изображений, конструктор JSON-схем, экспорт кода и облачная синхронизация с Google-аккаунтом.
+Полнофункциональное мобильное рабочее пространство Google AI Studio для моделей **Gemini** и **Nano Banana**: потоковый чат с рассуждениями, **AI Studio Build** (создание многофайловых приложений **React**, **Android**, **Node.js**, **Web**), **Live Preview** проектов и HTML/React/SVG, **Сравнение A/B**, инструменты (`Google Search`, `URL Context`, `Python`, `Function Calling`), генерация 1K–4K изображений, конструктор JSON-схем и облачная синхронизация с Google-аккаунтом.
 
 </div>
 
@@ -23,20 +23,19 @@
 <tr>
 <td width="50%" valign="top">
 
-### Чат, Compare A/B и Reasoning
-- Модели **Gemini 4 Hydrogen**, **4 Argon**, **3.8 Flash** и **3.5 Flash-Lite**
-- Режим **Сравнить A/B**: одновременный запуск и сравнение двух моделей бок о бок
-- Настройка **System Instructions**, **Temperature**, **Top-P**, **Max Tokens**, **Stop Sequences**, **Safety Presets** и **Thinking Level** (с раскрывающимся ходом мыслей)
-- Динамические **переменные промпта** (`{{var}}`), **Few-Shot** примеры, **AI-улучшение промпта** с отменой, живой подсчет токенов и ветвление чата (**Fork**)
+### Чат, Compare A/B и Лимиты Spark
+- Модели **Gemini 4 Hydrogen**, **3.8 Flash** и **3.5 Flash-Lite** (работают на бесплатном тарифе **Firebase Spark** без платной подписки)
+- Локальный трекер лимитов **Spark Quota**: наглядный индикатор остатка запросов в день (**RPD**), в минуту (**RPM**) и токенов в шапке и профиле
+- Режим **Сравнить A/B**, настройка **System Instructions**, **Temperature**, **Top-P**, **Max Tokens**, **Stop Sequences**, **Safety Presets**, **Thinking Level**, переменные `{{var}}`, **Few-Shot**, ветвление (**Fork**) и **Закладки** ответов
 
 </td>
 <td width="50%" valign="top">
 
-### Инструменты и AI Studio Live Preview
-- **Live Preview проекта**: встроенный просмотр активной конфигурации и безопасный `WebView`-рендер для **HTML / CSS / JS / SVG** прямо из чата (режимы **Телефон 360dp** и **Полный экран**)
-- **Google Search Grounding** с кликабельными источниками, **URL Context** и встроенное **выполнение Python-кода**
-- **Function Calling**: встроенные и пользовательские функции (JSON-схема аргументов + трассировка вызовов в ответах)
-- Инспектор каждого сообщения (**Raw**, телеметрия, токены, латентность)
+### Инструменты, AI Studio Build и Live Preview
+- **AI Studio Build (Приложения):** генерация готовых многофайловых проектов на **React**, **Android (Kotlin + Jetpack Compose)**, **Node.js (Express)** и **Web (HTML5/CSS/JS)** с быстрым выбором стека и шаблонами
+- **Обозреватель файлов и Live Preview:** вкладка **«Файлы»** для просмотра всех сгенерированных файлов и экспорта проекта, а также изолированный `WebView`-рендер для **HTML / React JSX / SVG** (режимы **Телефон 360dp** и **Полный экран**)
+- **Google Search Grounding** с кликабельными источниками, **URL Context**, **выполнение Python-кода** и **Function Calling**
+- Одна универсальная кнопка голосовой диктовки речи (`SpeechRecognizer`) с переключателем языка (**AUTO / RU / EN**)
 
 </td>
 </tr>
@@ -51,10 +50,10 @@
 </td>
 <td width="50%" valign="top">
 
-### Структурированный JSON, голос и облако
-- Принудительный JSON-вывод по визуальному **Конструктору схем** (`string`, `integer`, `number`, `boolean`, `array`) и готовым шаблонам
-- Экспорт конфигурации в **Kotlin**, **Python**, **JavaScript (`@google/genai`)** и **cURL**
-- Голосовая диктовка (`SpeechRecognizer`), аудиозаметки, озвучка (`TextToSpeech`), поиск по чатам и синхронизация с **Cloud Firestore**
+### Аккаунты, Стабильность и Облако
+- **Мультиаккаунт Google:** сохранение списка аккаунтов и мгновенное переключение/добавление без потери сессии при отмене
+- **Самовосстанавливающийся App Check:** автоматическое обновление токена при ошибке `403`, очистка поврежденного кеша токенов и встроенная панель диагностики в Профиле
+- Конструктор **JSON-схем**, экспорт кода (**Kotlin / Python / JS / cURL**), озвучка (`TextToSpeech`), поиск по чатам и облачная синхронизация в **Cloud Firestore**
 
 </td>
 </tr>
@@ -66,18 +65,23 @@
 
 | Режим | Модели | Назначение |
 | :--- | :--- | :--- |
-| **Чат** | `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` | Потоковый диалог, Think-шаги, Tools, HTML/SVG-превью и мультимодальные файлы |
+| **Чат** | `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` | Потоковый диалог, Think-шаги, Tools, HTML/SVG-превью и мультимодальные файлы |
+| **Приложения** | Любая текстовая модель Gemini | Режим **AI Studio Build**: многофайловая генерация под **React**, **Android**, **Node.js** и **Web** |
 | **Сравнить A/B** | Любая пара моделей Gemini | Параллельная генерация и выбор лучшего ответа в историю |
 | **JSON** | Любая текстовая модель Gemini | Строгий `application/json` по пользовательской схеме |
 | **Фото AI** | `gemini-nano-banana-2.1`, `gemini-3-pro-image`, `gemini-3.1-flash-lite-image` | Генерация 1K–4K изображений и редактирование фото со стилевыми пресетами |
 
 ---
 
-## Дизайн и анимации
+## Дизайн и стабильность (v1.6 PixelPlay × Android 17)
 
-- **Минималистичная адаптивная иконка** с чистой геометрической искрой на глубоком фоне `#090D18`.
-- **Android 17 / Material 3 Expressive Motion (`MotionTokens.kt`)**: физические пружины (`spring`), тактильный отклик кнопок (`expressivePress`), поочередное появление карточек, морфинг кнопок и экранов, вращающиеся шевроны, анимированные градиентные рамки **Gemini Aurora** и пульсирующие индикаторы генерации.
-- **Адаптивность:** телефоны, складные устройства и планшеты (постоянный сайдбар от `840dp` и инспектор параметров от `1120dp`, светлая / темная / системная темы, шрифты `Plus Jakarta Sans` и `JetBrains Mono`).
+- **Уточненная адаптивная иконка:** компактная плавная искра Gemini на глубоком фоне `#08101D`.
+- **Чистый экран входа (`AuthScreen`):** переработан в эстетике Android 17 / Material You без лишних обоев и рамок — плавающий значок `ic_studio_mark`, типографика дисплейного уровня, морфящиеся карточки возможностей и стадиум-кнопка Google Sign-In.
+- **PixelPlay × Android 17 Expressive UI:**
+  - **Главный экран Студии:** верхний бейдж `β v1.6 • Spark`, полка быстрого запуска **AI Studio Build** (`React / Android / Node.js / Web`), живой коллаж геометрических фигур, пастельный баннер квот и капсульные стартовые строки.
+  - **Живая физика (`MotionTokens.kt` & `ExpressiveShapes.kt`):** пружинный отклик `jellySpring`, соседний отскок кнопок `neighborBounce`, левитирующие бейджи `floatingDrift`, анимированный голосовой эквалайзер и плавные `AnimatedContent`-переходы.
+- **Системные цвета Material You + Aurora Blur:** полная поддержка динамической палитры (`dynamicColorScheme`) из обоев устройства и отключаемый эффект фонового размытия (`Aurora Blur`, API 31+).
+- **Надежная работа клавиатуры на планшетах и телефонах:** на Android 11+ (`API 30+`) используется `SOFT_INPUT_ADJUST_NOTHING` с единым отступом `WindowInsets.ime` и отсечением `clipToBounds` — верхняя панель и интерфейс никогда не уезжают за верхнюю границу экрана, а композер ровно прилегает к клавиатуре без черных зазоров.
 
 ---
 
@@ -122,7 +126,7 @@ app/src/main/java/com/example/
 
 ## Сборка и настройка GitHub Actions
 
-### Секреты репозитория (GitHub → Settings → Secrets and variables → Actions)
+### Сборка тестового Debug APK (GitHub → Settings → Secrets and variables → Actions)
 
 Workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) автоматически собирает **Debug APK** на каждом `push` / `pull_request`. Чтобы вход через Google работал в APK, собранном на серверах GitHub, добавьте секрет:
 
@@ -132,7 +136,28 @@ Workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) а
 | `GOOGLE_SERVICES_JSON` | Опционально | Содержимое `app/google-services.json`. Используется автоматически, если файл `app/google-services.json` не закоммичен в репозиторий. |
 
 > [!NOTE]
-> API-ключ `GEMINI_API_KEY` и пароли release-хранилища (`STORE_PASSWORD`, `KEY_PASSWORD`) для сборки Debug APK не требуются: доступ к Gemini работает через **Firebase AI Logic** и **App Check**.
+> API-ключ `GEMINI_API_KEY` для работы приложения не требуется: доступ к Gemini работает через **Firebase AI Logic** и **App Check**.
+
+### Как выложить финальную подписанную Release-сборку (после завершения тестов)
+
+Когда тестирование Debug-сборки будет полностью завершено, для публикации финального **Release APK / AAB** выполните следующие шаги:
+
+1. **Создайте собственный release-ключ (`my-upload-key.jks`):**
+   ```bash
+   keytool -genkey -v -keystore my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w 0 my-upload-key.jks > upload-keystore.base64
+   ```
+   *(Не коммитьте `.jks` в Git! Сохраните файл и пароли в надежном месте.)*
+2. **Узнайте SHA-1 и SHA-256 релизного ключа и добавьте их в Firebase:**
+   ```bash
+   keytool -list -v -keystore my-upload-key.jks -alias upload
+   ```
+   В **Firebase Console → Project Settings → Android App (`com.aistudio.client.kmvxqp`)** добавьте новый **SHA-1** и **SHA-256** (иначе в Release APK не заработает Google Sign-In и App Check/reCAPTCHA).
+3. **Добавьте Release-секреты в GitHub (`Settings → Secrets and variables → Actions`):**
+   - `KEYSTORE_BASE64` — содержимое `upload-keystore.base64` в одну строку;
+   - `STORE_PASSWORD` — пароль хранилища (keystore password);
+   - `KEY_PASSWORD` — пароль ключа с алиасом `upload`.
+4. **Запустите Release-сборку:** добавьте workflow/шаг `assembleRelease` / `bundleRelease` с декодированием `KEYSTORE_BASE64` в `KEYSTORE_PATH` и создайте релизный тег (`git tag v1.5.0 && git push origin v1.5.0`) либо выполните локально `./gradlew assembleRelease`.
 
 ### Локальная сборка и тесты
 
@@ -140,7 +165,7 @@ Workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) а
 # Сборка Debug APK
 ./gradlew assembleDebug
 
-# Модульные тесты бизнес-логики, парсеров и превью
+# Модульные тесты бизнес-логики, парсеров и лимитов
 ./gradlew :app:testDebugUnitTest --tests com.example.StudioLogicUnitTest --tests com.example.ExampleUnitTest
 
 # Тесты правил безопасности Cloud Firestore (требуется Firebase Emulator)
