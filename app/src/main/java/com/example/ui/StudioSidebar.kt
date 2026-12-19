@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,19 +30,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuOpen
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,9 +63,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -72,12 +74,22 @@ import com.example.model.BookmarkedReply
 import com.example.model.ChatSession
 import com.example.model.PromptPreset
 import com.example.model.StudioModelOption
+import com.example.ui.i18n.LocalStudioStrings
+import com.example.ui.theme.ExpressiveBetaBadge
+import com.example.ui.theme.ExpressiveFrostedSectionCard
 import com.example.ui.theme.ExpressiveLivingShapeBadge
+import com.example.ui.theme.ExpressiveMorphButton
+import com.example.ui.theme.ExpressiveMorphIconButton
 import com.example.ui.theme.ExpressiveShapes
+import com.example.ui.theme.FrostedSurfaceStyle
 import com.example.ui.theme.PixelPlaySegmentedPillSwitch
+import com.example.ui.theme.StudioFrostedChromeBackdrop
 import com.example.ui.theme.StudioMotion
+import com.example.ui.theme.StudioSkeletonPulseRow
 import com.example.ui.theme.expressivePress
+import com.example.ui.theme.floatingDrift
 import com.example.ui.theme.neighborBounce
+import com.example.ui.theme.rememberMorphingCornerShape
 import com.example.ui.theme.rememberNeighborBounceState
 
 @Composable
@@ -97,9 +109,13 @@ fun StudioSidebar(
     onDeletePreset: (PromptPreset) -> Unit,
     onInsertBookmarkToPrompt: (BookmarkedReply) -> Unit = {},
     onDeleteBookmark: (String) -> Unit = {},
+    onRetryCloudSync: () -> Unit = {},
+    onOpenBetaProfile: () -> Unit = {},
+    blurEnabled: Boolean = true,
     onNotify: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStudioStrings.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showPinnedOnly by remember { mutableStateOf(false) }
     var searchVisible by remember { mutableStateOf(searchQuery.isNotBlank()) }
@@ -109,9 +125,10 @@ fun StudioSidebar(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // PixelPlay clean editorial sidebar header
+        // PixelPlay editorial sidebar header with Beta chip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -121,67 +138,67 @@ fun StudioSidebar(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Surface(
                     shape = ExpressiveShapes.Squircle,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier.size(34.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .floatingDrift(amplitudeDp = 2f, durationMs = 3600, rotationAmplitudeDeg = 2f)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_studio_mark),
-                        contentDescription = "Логотип AI Studio",
+                        contentDescription = strings.authAppTitle,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                Text(
-                    text = "Библиотека",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = strings.authAppTitle,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Surface(
+                ExpressiveMorphIconButton(
                     onClick = { searchVisible = !searchVisible },
-                    shape = CircleShape,
-                    color = if (searchVisible) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .neighborBounce(headerBounce, 0)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = "Поиск по чатам",
-                            tint = if (searchVisible) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    selected = searchVisible,
+                    visualSize = 36.dp,
+                    restingRadius = 18.dp,
+                    selectedRadius = 11.dp,
+                    modifier = Modifier.neighborBounce(headerBounce, 0)
+                ) { tint ->
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = strings.searchInChat,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 if (onCloseSidebar != null) {
-                    Surface(
+                    ExpressiveMorphIconButton(
                         onClick = onCloseSidebar,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        visualSize = 36.dp,
+                        restingRadius = 18.dp,
+                        selectedRadius = 11.dp,
                         modifier = Modifier
-                            .size(36.dp)
                             .neighborBounce(headerBounce, 1)
                             .testTag("close_sidebar_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.MenuOpen,
-                                contentDescription = "Свернуть боковую панель",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    ) { tint ->
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.MenuOpen,
+                            contentDescription = strings.close,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -189,17 +206,21 @@ fun StudioSidebar(
 
         // PixelPlay sliding pill segmented switcher
         PixelPlaySegmentedPillSwitch(
-            options = listOf("ЧАТЫ", "ПРЕСЕТЫ", "ЗАКЛАДКИ"),
+            options = listOf(
+                strings.chatsTab,
+                strings.presetsTab,
+                strings.bookmarksTab
+            ),
             selectedIndex = selectedTab,
             onSelectIndex = { selectedTab = it },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             indicatorColor = MaterialTheme.colorScheme.primaryContainer,
             selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            height = 42.dp,
+            height = 48.dp,
             modifier = Modifier.padding(horizontal = 12.dp)
         )
 
-        // PixelPlay secondary CTA stadium pill + pinned toggle
+        // New Chat stadium pill + pinned filter toggle
         val allSessions = (sessionsState as? CloudUiState.Success)?.data.orEmpty()
         val pinnedCount = remember(allSessions, pinnedSessionIds) {
             allSessions.count { it.id in pinnedSessionIds }
@@ -233,7 +254,7 @@ fun StudioSidebar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.new_chat),
+                        text = strings.newChat,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -241,22 +262,19 @@ fun StudioSidebar(
             }
 
             if (selectedTab == 0 && (pinnedCount > 0 || showPinnedOnly)) {
-                Surface(
+                ExpressiveMorphIconButton(
                     onClick = { showPinnedOnly = !showPinnedOnly },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (showPinnedOnly) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .expressivePress()
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Star,
-                            contentDescription = "Только закрепленные",
-                            tint = if (showPinnedOnly) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    selected = showPinnedOnly,
+                    visualSize = 40.dp,
+                    restingRadius = 20.dp,
+                    selectedRadius = 13.dp
+                ) { tint ->
+                    Icon(
+                        imageVector = Icons.Outlined.Star,
+                        contentDescription = strings.pinnedSection,
+                        tint = tint,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
         }
@@ -265,9 +283,23 @@ fun StudioSidebar(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text("Поиск по чатам…") },
+                placeholder = { Text(strings.searchPlaceholder) },
                 leadingIcon = {
                     Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchChange("") },
+                            modifier = Modifier.testTag("sidebar_search_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = strings.clearSearchDesc,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 },
                 singleLine = true,
                 shape = CircleShape,
@@ -291,280 +323,407 @@ fun StudioSidebar(
             when (tab) {
                 0 -> {
                     when (sessionsState) {
-                is CloudUiState.Loading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-                is CloudUiState.Error -> {
-                    Text(
-                        text = sessionsState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-                is CloudUiState.Success -> {
-                    val filtered = remember(sessionsState.data, searchQuery, pinnedSessionIds, showPinnedOnly) {
-                        val q = searchQuery.trim().lowercase()
-                        sessionsState.data
-                            .filter { session ->
-                                (!showPinnedOnly || session.id in pinnedSessionIds) &&
-                                    (q.isEmpty() || session.title.lowercase().contains(q))
+                        is CloudUiState.Loading -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = strings.loadingCloud,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                repeat(4) {
+                                    StudioSkeletonPulseRow(
+                                        height = 54.dp,
+                                        shape = CircleShape
+                                    )
+                                }
                             }
-                            .sortedByDescending { it.id in pinnedSessionIds }
+                        }
+                        is CloudUiState.Error -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(14.dp),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                ExpressiveFrostedSectionCard(
+                                    blurEnabled = blurEnabled,
+                                    style = FrostedSurfaceStyle.GLASS_CARD,
+                                    borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CloudOff,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                        Text(
+                                            text = strings.cloudErrorTitle,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    Text(
+                                        text = sessionsState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    ExpressiveMorphButton(
+                                        onClick = onRetryCloudSync,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("sidebar_retry_sync_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.cloudRetryCta)
+                                    }
+                                }
+                            }
+                        }
+                        is CloudUiState.Success -> {
+                            val filtered = remember(sessionsState.data, searchQuery, pinnedSessionIds, showPinnedOnly) {
+                                val q = searchQuery.trim().lowercase()
+                                sessionsState.data
+                                    .filter { session ->
+                                        (!showPinnedOnly || session.id in pinnedSessionIds) &&
+                                            (q.isEmpty() || session.title.lowercase().contains(q))
+                                    }
+                                    .sortedByDescending { it.id in pinnedSessionIds }
+                            }
+                            if (filtered.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = strings.emptyChatsTitle,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            text = strings.emptyChatsBody,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    item(key = "sessions_summary") {
+                                        Text(
+                                            text = strings.syncedChatsCount(filtered.size),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    items(filtered, key = { it.id }) { session ->
+                                        SessionRowItem(
+                                            session = session,
+                                            selected = session.id == activeSessionId,
+                                            isPinned = session.id in pinnedSessionIds,
+                                            onClick = { onSelectSession(session) },
+                                            onOpenActions = { onOpenSessionActions(session) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (filtered.isEmpty()) {
+                }
+                1 -> {
+                    val userPresets = (presetsState as? CloudUiState.Success)?.data.orEmpty()
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "header_builtin") {
+                            Text(
+                                text = strings.builtinPresetsCount(BUILTIN_QUICK_PRESETS.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                            )
+                        }
+                        items(BUILTIN_QUICK_PRESETS, key = { it.id }) { preset ->
+                            PresetCardItem(
+                                preset = preset,
+                                isBuiltIn = true,
+                                blurEnabled = blurEnabled,
+                                onClick = { onSelectPreset(preset) },
+                                onDelete = {}
+                            )
+                        }
+
+                        item(key = "header_cloud") {
+                            Text(
+                                text = strings.savedPresetsCount(userPresets.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)
+                            )
+                        }
+
+                        when (presetsState) {
+                            is CloudUiState.Loading -> {
+                                items(2) {
+                                    StudioSkeletonPulseRow(
+                                        height = 68.dp,
+                                        shape = ExpressiveShapes.SettingsCard
+                                    )
+                                }
+                            }
+                            is CloudUiState.Error -> {
+                                item(key = "presets_error") {
+                                    ExpressiveFrostedSectionCard(
+                                        blurEnabled = blurEnabled,
+                                        style = FrostedSurfaceStyle.GLASS_CARD,
+                                        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                    ) {
+                                        Text(
+                                            text = presetsState.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        ExpressiveMorphButton(
+                                            onClick = onRetryCloudSync,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(strings.cloudRetryCta)
+                                        }
+                                    }
+                                }
+                            }
+                            is CloudUiState.Success -> {
+                                if (userPresets.isEmpty()) {
+                                    item(key = "presets_empty") {
+                                        Text(
+                                            text = strings.settingsSystemPlaceholder,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                } else {
+                                    items(userPresets, key = { it.id }) { preset ->
+                                        PresetCardItem(
+                                            preset = preset,
+                                            isBuiltIn = false,
+                                            blurEnabled = blurEnabled,
+                                            onClick = { onSelectPreset(preset) },
+                                            onDelete = { onDeletePreset(preset) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    if (bookmarkedReplies.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(24.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = if (showPinnedOnly) {
-                                    "Нет закрепленных чатов.\nЗакрепите чат через меню ⋮."
-                                } else {
-                                    "История чатов пуста.\nНачните новый диалог с Gemini."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = strings.emptyBookmarksTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = strings.emptyBookmarksBody,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(filtered, key = { it.id }) { session ->
-                                SessionRowItem(
-                                    session = session,
-                                    selected = session.id == activeSessionId,
-                                    isPinned = session.id in pinnedSessionIds,
-                                    onClick = { onSelectSession(session) },
-                                    onOpenActions = { onOpenSessionActions(session) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        1 -> {
-            val userPresets = (presetsState as? CloudUiState.Success)?.data.orEmpty()
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "header_builtin") {
-                    Text(
-                        text = "Готовые шаблоны",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                    )
-                }
-                items(BUILTIN_QUICK_PRESETS, key = { it.id }) { preset ->
-                    PresetCardItem(
-                        preset = preset,
-                        isBuiltIn = true,
-                        onClick = { onSelectPreset(preset) },
-                        onDelete = {}
-                    )
-                }
-
-                item(key = "header_cloud") {
-                    Text(
-                        text = "Мои облачные пресеты",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)
-                    )
-                }
-
-                when (presetsState) {
-                    is CloudUiState.Loading -> {
-                        item(key = "presets_loading") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                            }
-                        }
-                    }
-                    is CloudUiState.Error -> {
-                        item(key = "presets_error") {
-                            Text(
-                                text = presetsState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
-                    }
-                    is CloudUiState.Success -> {
-                        if (userPresets.isEmpty()) {
-                            item(key = "presets_empty") {
+                            item(key = "bookmarks_count") {
                                 Text(
-                                    text = "Откройте параметры запуска и сохраните удачную системную инструкцию.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                                    text = strings.savedBookmarksCount(bookmarkedReplies.size),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
                             }
-                        } else {
-                            items(userPresets, key = { it.id }) { preset ->
-                                PresetCardItem(
-                                    preset = preset,
-                                    isBuiltIn = false,
-                                    onClick = { onSelectPreset(preset) },
-                                    onDelete = { onDeletePreset(preset) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        else -> {
-            if (bookmarkedReplies.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Закладок пока нет.\nНажмите на иконку закладки в любом ответе AI, чтобы сохранить его здесь.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(bookmarkedReplies, key = { it.id }) { item ->
-                        Card(
-                            onClick = { onInsertBookmarkToPrompt(item) },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                            shape = ExpressiveShapes.SettingsCard,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .expressivePress()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
+                            items(bookmarkedReplies, key = { it.id }) { item ->
+                                Surface(
+                                    onClick = { onInsertBookmarkToPrompt(item) },
+                                    color = Color.Transparent,
+                                    shape = ExpressiveShapes.SettingsCard,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .expressivePress()
+                                        .clip(ExpressiveShapes.SettingsCard)
                                 ) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Row {
-                                        IconButton(
-                                            onClick = {
-                                                clipboard.setText(AnnotatedString(item.fullText))
-                                                onNotify("Ответ из закладок скопирован")
-                                            },
-                                            modifier = Modifier.size(34.dp)
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        StudioFrostedChromeBackdrop(
+                                            enabled = blurEnabled,
+                                            baseColor = MaterialTheme.colorScheme.surfaceContainer,
+                                            style = FrostedSurfaceStyle.GLASS_CARD,
+                                            shape = ExpressiveShapes.SettingsCard,
+                                            modifier = Modifier.matchParentSize()
+                                        )
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.ContentCopy,
-                                                contentDescription = "Копировать закладку",
-                                                modifier = Modifier.size(16.dp)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = item.title,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Row {
+                                                    IconButton(
+                                                        onClick = {
+                                                            clipboard.setText(AnnotatedString(item.fullText))
+                                                            onNotify(strings.copied)
+                                                        },
+                                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.ContentCopy,
+                                                            contentDescription = strings.copy,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { onDeleteBookmark(item.id) },
+                                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.DeleteOutline,
+                                                            contentDescription = strings.delete,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = item.fullText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-                                        IconButton(
-                                            onClick = { onDeleteBookmark(item.id) },
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.DeleteOutline,
-                                                contentDescription = "Удалить закладку",
-                                                modifier = Modifier.size(16.dp)
+                                            Text(
+                                                text = StudioModelOption.shortLabelForAny(item.modelId),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
                                 }
-                                Text(
-                                    text = item.fullText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = StudioModelOption.shortLabelForAny(item.modelId),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
                             }
                         }
                     }
                 }
             }
         }
-        }
-        }
 
-        // Compact plan & Google Firestore sync status footer
+        // Interactive Frosted Beta & Google Sync Status Footer -> Opens Profile/Beta/Language
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            onClick = onOpenBetaProfile,
+            color = Color.Transparent,
             shape = ExpressiveShapes.Squircle,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
+                .expressivePress()
+                .clip(ExpressiveShapes.Squircle)
+                .testTag("sidebar_beta_footer")
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ExpressiveLivingShapeBadge(
-                    shape = ExpressiveShapes.ScallopFlower,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    size = 28.dp,
-                    rotationDegreesAmplitude = 5f
+            Box(modifier = Modifier.fillMaxWidth()) {
+                StudioFrostedChromeBackdrop(
+                    enabled = blurEnabled,
+                    baseColor = MaterialTheme.colorScheme.surfaceContainer,
+                    style = FrostedSurfaceStyle.GLASS_CARD,
+                    shape = ExpressiveShapes.Squircle,
+                    modifier = Modifier.matchParentSize()
+                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CloudDone,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Тариф: Бесплатный (Spark)",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Синхронизация чатов: Google",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    ExpressiveLivingShapeBadge(
+                        shape = ExpressiveShapes.ScallopFlower,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        size = 28.dp,
+                        rotationDegreesAmplitude = 5f
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudDone,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.sidebarBetaFooter,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = strings.accountProfileDesc,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    ExpressiveBetaBadge(label = strings.betaNoticeChip)
                 }
             }
         }
@@ -579,6 +738,11 @@ private fun SessionRowItem(
     onClick: () -> Unit,
     onOpenActions: () -> Unit
 ) {
+    val rowShape = rememberMorphingCornerShape(
+        selected = selected,
+        unselectedRadius = 16.dp,
+        selectedRadius = 28.dp
+    )
     val bgColor by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
@@ -600,53 +764,53 @@ private fun SessionRowItem(
     }
 
     Surface(
-        shape = CircleShape,
+        shape = rowShape,
         color = bgColor,
         modifier = Modifier
             .fillMaxWidth()
-            .expressivePress()
-            .clip(CircleShape)
+            .expressivePress(pressedScale = 0.96f)
+            .clip(rowShape)
             .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                .padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(13.dp),
-                color = if (selected) {
+            ExpressiveLivingShapeBadge(
+                shape = if (isPinned) ExpressiveShapes.Clover else ExpressiveShapes.Squircle,
+                containerColor = if (selected) {
                     MaterialTheme.colorScheme.surface.copy(alpha = 0.25f)
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest
                 },
-                modifier = Modifier.size(38.dp)
+                size = 38.dp,
+                animateRotation = selected,
+                rotationDegreesAmplitude = 6f
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isPinned) {
-                        Icon(
-                            imageVector = Icons.Outlined.PushPin,
-                            contentDescription = "Закрепленный чат",
-                            tint = if (selected) titleColor else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_studio_symbol),
-                            contentDescription = null,
-                            tint = if (selected) titleColor else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                if (isPinned) {
+                    Icon(
+                        imageVector = Icons.Outlined.PushPin,
+                        contentDescription = null,
+                        tint = if (selected) titleColor else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_studio_symbol),
+                        contentDescription = null,
+                        tint = if (selected) titleColor else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = session.title,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                     ),
                     color = titleColor,
                     maxLines = 1,
@@ -660,27 +824,24 @@ private fun SessionRowItem(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Surface(
+            ExpressiveMorphIconButton(
                 onClick = onOpenActions,
-                shape = CircleShape,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.surface
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                modifier = Modifier
-                    .size(34.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("session_menu_${session.id}")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "Действия с чатом",
-                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+                selected = selected,
+                visualSize = 34.dp,
+                restingRadius = 17.dp,
+                selectedRadius = 12.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                selectedContainerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("session_menu_${session.id}")
+            ) { tint ->
+                Icon(
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = LocalStudioStrings.current.moreActions,
+                    tint = tint,
+                    modifier = Modifier.size(17.dp)
+                )
             }
         }
     }
@@ -690,78 +851,91 @@ private fun SessionRowItem(
 private fun PresetCardItem(
     preset: PromptPreset,
     isBuiltIn: Boolean,
+    blurEnabled: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(
+    Surface(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = MaterialTheme.shapes.medium,
+        color = Color.Transparent,
+        shape = ExpressiveShapes.SettingsCard,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .expressivePress()
+            .clip(ExpressiveShapes.SettingsCard)
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ExpressiveLivingShapeBadge(
-                shape = if (isBuiltIn) ExpressiveShapes.Clover else ExpressiveShapes.SoftHexFlower,
-                containerColor = if (isBuiltIn) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                },
-                size = 34.dp,
-                animateRotation = false
+        Box(modifier = Modifier.fillMaxWidth()) {
+            StudioFrostedChromeBackdrop(
+                enabled = blurEnabled,
+                baseColor = MaterialTheme.colorScheme.surfaceContainer,
+                style = FrostedSurfaceStyle.GLASS_CARD,
+                shape = ExpressiveShapes.SettingsCard,
+                modifier = Modifier.matchParentSize()
+            )
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = if (isBuiltIn) Icons.Outlined.AutoAwesome else Icons.Outlined.BookmarkBorder,
-                    contentDescription = null,
-                    tint = if (isBuiltIn) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
+                ExpressiveLivingShapeBadge(
+                    shape = if (isBuiltIn) ExpressiveShapes.Clover else ExpressiveShapes.SoftHexFlower,
+                    containerColor = if (isBuiltIn) {
+                        MaterialTheme.colorScheme.secondaryContainer
                     } else {
-                        MaterialTheme.colorScheme.onTertiaryContainer
+                        MaterialTheme.colorScheme.tertiaryContainer
                     },
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = preset.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (preset.description.isNotBlank()) {
-                    Text(
-                        text = preset.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = StudioModelOption.shortLabelForAny(preset.modelName),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (!isBuiltIn) {
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag("delete_preset_${preset.id}")
+                    size = 36.dp,
+                    animateRotation = true,
+                    rotationDegreesAmplitude = 5f
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Удалить пресет",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        imageVector = if (isBuiltIn) Icons.Outlined.AutoAwesome else Icons.Outlined.BookmarkBorder,
+                        contentDescription = null,
+                        tint = if (isBuiltIn) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        },
+                        modifier = Modifier.size(16.dp)
                     )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = preset.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (preset.description.isNotBlank()) {
+                        Text(
+                            text = preset.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = StudioModelOption.shortLabelForAny(preset.modelName),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (!isBuiltIn) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("delete_preset_${preset.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = LocalStudioStrings.current.delete,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

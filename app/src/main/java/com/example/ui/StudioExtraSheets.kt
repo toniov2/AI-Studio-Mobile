@@ -2,10 +2,17 @@ package com.example.ui
 
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,16 +23,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -34,38 +45,42 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -77,6 +92,21 @@ import com.example.model.DEFAULT_JSON_SCHEMA_TEMPLATES
 import com.example.model.JsonFieldType
 import com.example.model.JsonSchemaField
 import com.example.model.JsonSchemaTemplate
+import com.example.ui.i18n.LocalStudioStrings
+import com.example.ui.theme.ExpressiveBetaBadge
+import com.example.ui.theme.ExpressiveFrostedSectionCard
+import com.example.ui.theme.ExpressiveLivingShapeBadge
+import com.example.ui.theme.ExpressiveMorphButton
+import com.example.ui.theme.ExpressiveShapes
+import com.example.ui.theme.FrostedSurfaceStyle
+import com.example.ui.theme.PixelPlaySegmentedPillSwitch
+import com.example.ui.theme.StudioFrostedChromeBackdrop
+import com.example.ui.theme.StudioMotion
+import com.example.ui.theme.expressivePress
+import com.example.ui.theme.neighborBounce
+import com.example.ui.theme.rememberMorphingCornerShape
+import com.example.ui.theme.rememberNeighborBounceState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -89,12 +119,23 @@ fun CodeExportSheet(
     onCopyMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStudioStrings.current
+    val blurEnabled = userPreferences.ambientBlurEnabled
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    var copiedFeedback by remember { mutableStateOf(false) }
     val languages = CodeLanguage.entries
     val currentLanguage = languages[selectedTab]
+    val headerBounce = rememberNeighborBounceState()
+
+    LaunchedEffect(copiedFeedback) {
+        if (copiedFeedback) {
+            delay(1600L)
+            copiedFeedback = false
+        }
+    }
 
     val snippet = remember(config, samplePrompt, currentLanguage, userPreferences) {
         CodeSnippetGenerator.generate(
@@ -124,80 +165,147 @@ fun CodeExportSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Code,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Экспорт кода",
-                        style = MaterialTheme.typography.titleLarge
-                    )
+                    ExpressiveLivingShapeBadge(
+                        shape = ExpressiveShapes.Squircle,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        size = 42.dp
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Code,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = strings.codeExportTitle,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            ExpressiveBetaBadge(label = strings.betaNoticeChip)
+                        }
+                        Text(
+                            text = strings.codeExportSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = {
+                        runCatching {
+                            val intent = LocalMediaCache.createTextShareIntent(
+                                subject = "AI Studio (${currentLanguage.label})",
+                                content = snippet
+                            )
+                            context.startActivity(Intent.createChooser(intent, strings.shareCode))
+                        }.onFailure {
+                            onCopyMessage(strings.shareCode)
+                        }
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .neighborBounce(headerBounce, 0)
+                        .testTag("share_exported_code_button")
                 ) {
-                    IconButton(
-                        onClick = {
-                            runCatching {
-                                val intent = LocalMediaCache.createTextShareIntent(
-                                    subject = "AI Studio (${currentLanguage.label})",
-                                    content = snippet
-                                )
-                                context.startActivity(Intent.createChooser(intent, "Поделиться кодом"))
-                            }.onFailure {
-                                onCopyMessage("Не удалось открыть меню отправки")
-                            }
-                        },
-                        modifier = Modifier.testTag("share_exported_code_button")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Share,
-                            contentDescription = "Поделиться кодом"
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(snippet))
-                            onCopyMessage("Код (${currentLanguage.label}) скопирован")
-                        },
-                        modifier = Modifier.testTag("copy_exported_code_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Копировать")
+                        Text(
+                            text = strings.shareCode,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-            }
 
-            TabRow(selectedTabIndex = selectedTab) {
-                languages.forEachIndexed { index, lang ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(lang.label) }
+                ExpressiveMorphButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(snippet))
+                        copiedFeedback = true
+                        onCopyMessage("${strings.copied}: ${currentLanguage.label}")
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .neighborBounce(headerBounce, 1)
+                        .testTag("copy_exported_code_button")
+                ) {
+                    Icon(
+                        imageVector = if (copiedFeedback) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (copiedFeedback) strings.copied else strings.copyCode,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp)
-                    .verticalScroll(rememberScrollState())
+            PixelPlaySegmentedPillSwitch(
+                options = languages.map { it.label },
+                selectedIndex = selectedTab,
+                onSelectIndex = { selectedTab = it },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                height = 48.dp
+            )
+
+            ExpressiveFrostedSectionCard(
+                blurEnabled = blurEnabled,
+                style = FrostedSurfaceStyle.GLASS_CARD,
+                shape = RoundedCornerShape(22.dp)
             ) {
-                CodeBlockCard(
-                    language = currentLanguage.fenceLang,
-                    code = snippet
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    CodeBlockCard(
+                        language = currentLanguage.fenceLang,
+                        code = snippet
+                    )
+                }
             }
         }
     }
@@ -212,14 +320,18 @@ fun JsonSchemaBuilderSheet(
     onToggleFieldRequired: (String) -> Unit = {},
     onRemoveField: (String) -> Unit,
     onCopySchema: ((String) -> Unit)? = null,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    blurEnabled: Boolean = true
 ) {
+    val strings = LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
     var newFieldName by remember { mutableStateOf("") }
     var newFieldDesc by remember { mutableStateOf("") }
     var newFieldType by remember { mutableStateOf(JsonFieldType.STRING) }
     var newFieldRequired by remember { mutableStateOf(true) }
+    val templateBounce = rememberNeighborBounceState()
+    val typeBounce = rememberNeighborBounceState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -233,7 +345,7 @@ fun JsonSchemaBuilderSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -242,97 +354,169 @@ fun JsonSchemaBuilderSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DataObject,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    ExpressiveLivingShapeBadge(
+                        shape = ExpressiveShapes.GemDiamond,
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        size = 42.dp
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DataObject,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
                     Text(
-                        text = "Конструктор JSON-схемы",
-                        style = MaterialTheme.typography.titleLarge
+                        text = strings.schemaTitle,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                OutlinedButton(
+
+                Surface(
                     onClick = {
                         val jsonPreview = buildSchemaJsonPreview(schemaFields)
                         clipboard.setText(AnnotatedString(jsonPreview))
-                        onCopySchema?.invoke("JSON-схема скопирована")
+                        onCopySchema?.invoke(strings.copied)
                     },
-                    modifier = Modifier.testTag("copy_json_schema_button")
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .expressivePress()
+                        .testTag("copy_json_schema_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("JSON")
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Готовые шаблоны схем",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DEFAULT_JSON_SCHEMA_TEMPLATES.forEach { tpl ->
-                        FilterChip(
-                            selected = false,
-                            onClick = { onApplyTemplate(tpl) },
-                            label = { Text(tpl.title) }
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "JSON",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExpressiveFrostedSectionCard(
+                blurEnabled = blurEnabled,
+                style = FrostedSurfaceStyle.GLASS_CARD
+            ) {
                 Text(
-                    text = "Поля объекта (${schemaFields.size})",
-                    style = MaterialTheme.typography.titleSmall
+                    text = strings.schemaTemplatesLabel,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DEFAULT_JSON_SCHEMA_TEMPLATES.forEachIndexed { idx, tpl ->
+                        Surface(
+                            onClick = { onApplyTemplate(tpl) },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(templateBounce, idx)
+                        ) {
+                            Text(
+                                text = tpl.title,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            ExpressiveFrostedSectionCard(
+                blurEnabled = blurEnabled,
+                style = FrostedSurfaceStyle.GLASS_CARD
+            ) {
+                Text(
+                    text = "JSON (${schemaFields.size})",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                 )
                 schemaFields.forEach { field ->
+                    val cardShape = rememberMorphingCornerShape(
+                        selected = field.required,
+                        unselectedRadius = 14.dp,
+                        selectedRadius = 20.dp
+                    )
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = cardShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (field.required) MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FlowRow(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
                                         text = field.name,
-                                        style = MaterialTheme.typography.labelLarge
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        modifier = Modifier.align(Alignment.CenterVertically)
                                     )
-                                    Text(
-                                        text = field.type.jsonTypeName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    TextButton(
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    ) {
+                                        Text(
+                                            text = strings.jsonFieldTypeLabel(field.type),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Surface(
                                         onClick = { onToggleFieldRequired(field.id) },
-                                        modifier = Modifier.height(28.dp)
+                                        shape = CircleShape,
+                                        color = if (field.required) {
+                                            MaterialTheme.colorScheme.tertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.CenterVertically)
+                                            .minimumInteractiveComponentSize()
+                                            .expressivePress()
                                     ) {
                                         Text(
                                             text = if (field.required) "required" else "optional",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (field.required) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = if (field.required) {
+                                                MaterialTheme.colorScheme.onTertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -345,10 +529,13 @@ fun JsonSchemaBuilderSheet(
                                 }
                             }
                             if (schemaFields.size > 1) {
-                                IconButton(onClick = { onRemoveField(field.id) }) {
+                                IconButton(
+                                    onClick = { onRemoveField(field.id) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Удалить поле"
+                                        contentDescription = strings.delete
                                     )
                                 }
                             }
@@ -357,55 +544,92 @@ fun JsonSchemaBuilderSheet(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ExpressiveFrostedSectionCard(
+                blurEnabled = blurEnabled,
+                style = FrostedSurfaceStyle.GLASS_CARD
+            ) {
                 Text(
-                    text = "Добавить поле",
-                    style = MaterialTheme.typography.titleSmall
+                    text = strings.schemaAddFieldTitle,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                 )
                 OutlinedTextField(
                     value = newFieldName,
                     onValueChange = { newFieldName = it.replace(" ", "_").take(40) },
-                    label = { Text("Имя поля (например: score)") },
+                    label = { Text(strings.schemaFieldNameHint) },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = newFieldDesc,
                     onValueChange = { newFieldDesc = it.take(120) },
-                    label = { Text("Описание для модели") },
+                    label = { Text(strings.schemaFieldDescHint) },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    JsonFieldType.entries.forEach { t ->
-                        FilterChip(
-                            selected = newFieldType == t,
+                    JsonFieldType.entries.forEachIndexed { idx, t ->
+                        val isSelected = newFieldType == t
+                        Surface(
                             onClick = { newFieldType = t },
-                            label = { Text(t.label) }
-                        )
+                            shape = CircleShape,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(typeBounce, idx)
+                        ) {
+                            Text(
+                                text = strings.jsonFieldTypeLabel(t),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            )
+                        }
                     }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { newFieldRequired = !newFieldRequired }
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .clickable { newFieldRequired = !newFieldRequired }
+                            .padding(end = 8.dp)
                     ) {
                         Checkbox(
                             checked = newFieldRequired,
                             onCheckedChange = { newFieldRequired = it }
                         )
-                        Text("Обязательное поле", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = strings.schemaRequiredField,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Button(
+                    ExpressiveMorphButton(
                         onClick = {
                             val clean = newFieldName.trim()
                             if (clean.isNotEmpty()) {
@@ -421,24 +645,39 @@ fun JsonSchemaBuilderSheet(
                                 newFieldDesc = ""
                             }
                         },
-                        enabled = newFieldName.trim().isNotEmpty()
+                        enabled = newFieldName.trim().isNotEmpty(),
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Add,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Добавить")
+                        Text(
+                            text = strings.schemaAddFieldBtn,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
 
-            TextButton(
+            Surface(
                 onClick = onDismiss,
-                modifier = Modifier.align(Alignment.End)
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .minimumInteractiveComponentSize()
+                    .expressivePress()
             ) {
-                Text("Готово")
+                Text(
+                    text = strings.done,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp)
+                )
             }
         }
     }
@@ -469,10 +708,28 @@ fun FullscreenImageDialog(
     title: String,
     onEditInImageMode: () -> Unit,
     onNotify: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    blurEnabled: Boolean = true
 ) {
+    val strings = LocalStudioStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val highResBitmap by produceState(initialValue = bitmap, key1 = sourceFile?.absolutePath) {
+        if (sourceFile != null) {
+            LocalMediaCache.loadBitmapFromFile(sourceFile, maxDimension = 1600)?.let { value = it }
+        }
+    }
+
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    val animatedScale by animateFloatAsState(
+        targetValue = scale,
+        animationSpec = StudioMotion.snappySpring(),
+        label = "fullscreenZoomScale"
+    )
+    val bottomBounce = rememberNeighborBounceState()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -481,110 +738,274 @@ fun FullscreenImageDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.94f))
+                .background(Color.Black.copy(alpha = 0.96f))
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = highResBitmap.asImageBitmap(),
                 contentDescription = title,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 4f)
+                            scale = newScale
+                            if (newScale > 1.02f) {
+                                offsetX = (offsetX + pan.x).coerceIn(-900f, 900f)
+                                offsetY = (offsetY + pan.y).coerceIn(-1200f, 1200f)
+                            } else {
+                                offsetX = 0f
+                                offsetY = 0f
+                            }
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.15f) {
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                } else {
+                                    scale = 2.25f
+                                }
+                            }
+                        )
+                    }
+                    .graphicsLayer {
+                        scaleX = animatedScale
+                        scaleY = animatedScale
+                        translationX = offsetX
+                        translationY = offsetY
+                    }
             )
 
-            Row(
+            // Frosted floating top pill
+            Surface(
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .clip(CircleShape)
             ) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "Закрыть просмотр",
-                        tint = Color.White
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    StudioFrostedChromeBackdrop(
+                        enabled = blurEnabled,
+                        baseColor = Color(0xFF101318).copy(alpha = 0.85f),
+                        style = FrostedSurfaceStyle.FLOATING_PILL,
+                        shape = CircleShape,
+                        modifier = Modifier.matchParentSize()
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = title,
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (scale > 1.05f) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                Text(
+                                    text = "${(scale * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = strings.close,
+                                tint = Color.White
+                            )
+                        }
+                    }
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (sourceFile != null) {
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                val res = LocalMediaCache.saveToGallery(
-                                    context = context,
-                                    sourceFile = sourceFile,
-                                    displayName = "AI_Studio_${System.currentTimeMillis()}.jpg"
-                                )
-                                res.onSuccess {
-                                    onNotify("Изображение сохранено в Галерею")
-                                }.onFailure { err ->
-                                    onNotify(err.localizedMessage ?: "Не удалось сохранить")
-                                }
-                            }
-                        }
+                AnimatedVisibility(
+                    visible = scale <= 1.04f,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF12151C).copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Download,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = strings.fullscreenZoomHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Сохранить", color = Color.White)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            try {
-                                val intent = LocalMediaCache.createShareIntent(context, sourceFile)
-                                context.startActivity(Intent.createChooser(intent, "Поделиться изображением"))
-                            } catch (e: Exception) {
-                                onNotify(e.localizedMessage ?: "Нет приложения для отправки изображения")
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Share,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Поделиться", color = Color.White)
                     }
                 }
 
-                Button(
-                    onClick = {
-                        onEditInImageMode()
-                        onDismiss()
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoFixHigh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Править AI")
+                    if (sourceFile != null) {
+                        Surface(
+                            onClick = {
+                                scope.launch {
+                                    val res = LocalMediaCache.saveToGallery(
+                                        context = context,
+                                        sourceFile = sourceFile,
+                                        displayName = "AI_Studio_${System.currentTimeMillis()}.jpg"
+                                    )
+                                    res.onSuccess {
+                                        onNotify(strings.fullscreenSave)
+                                    }.onFailure { err ->
+                                        onNotify(err.localizedMessage ?: strings.fullscreenSave)
+                                    }
+                                }
+                            },
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .neighborBounce(bottomBounce, 0)
+                        ) {
+                            Box {
+                                StudioFrostedChromeBackdrop(
+                                    enabled = blurEnabled,
+                                    baseColor = Color(0xFF161A22).copy(alpha = 0.84f),
+                                    style = FrostedSurfaceStyle.FLOATING_PILL,
+                                    shape = CircleShape,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Download,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = strings.save,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                try {
+                                    val intent = LocalMediaCache.createShareIntent(context, sourceFile)
+                                    context.startActivity(Intent.createChooser(intent, strings.fullscreenShare))
+                                } catch (e: Exception) {
+                                    onNotify(e.localizedMessage ?: strings.fullscreenShare)
+                                }
+                            },
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(CircleShape)
+                                .neighborBounce(bottomBounce, 1)
+                        ) {
+                            Box {
+                                StudioFrostedChromeBackdrop(
+                                    enabled = blurEnabled,
+                                    baseColor = Color(0xFF161A22).copy(alpha = 0.84f),
+                                    style = FrostedSurfaceStyle.FLOATING_PILL,
+                                    shape = CircleShape,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Share,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = strings.fullscreenShare,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    ExpressiveMorphButton(
+                        onClick = {
+                            onEditInImageMode()
+                            onDismiss()
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .neighborBounce(bottomBounce, 2)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoFixHigh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "AI Edit",
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

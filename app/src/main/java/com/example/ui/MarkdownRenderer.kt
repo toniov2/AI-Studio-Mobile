@@ -1,6 +1,5 @@
 package com.example.ui
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -54,12 +53,14 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.example.ui.i18n.LocalStudioStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.StudioCodeTextStyle
-import com.example.ui.theme.StudioMotion
+import com.example.ui.theme.expressivePress
 import kotlinx.coroutines.delay
 
 internal sealed interface MarkdownBlock {
@@ -146,6 +147,7 @@ fun CodeBlockCard(
     code: String,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStudioStrings.current
     val clipboard = LocalClipboardManager.current
     val previewHandler = LocalCodePreviewHandler.current
     val canPreview = previewHandler != null && PreviewArtifactExtractor.isPreviewableLanguage(language)
@@ -167,9 +169,7 @@ fun CodeBlockCard(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
+        modifier = modifier.fillMaxWidth()
     ) {
         Column {
             Row(
@@ -183,7 +183,10 @@ fun CodeBlockCard(
                 Text(
                     text = language.ifBlank { "code" }.lowercase(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -194,11 +197,12 @@ fun CodeBlockCard(
                             onClick = { previewHandler(language, code) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .expressivePress(pressedScale = 0.90f)
                                 .testTag("code_preview_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Visibility,
-                                contentDescription = "Открыть Live Превью",
+                                contentDescription = strings.openPreviewButton,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -208,11 +212,12 @@ fun CodeBlockCard(
                         onClick = { wrapLines = !wrapLines },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .expressivePress(pressedScale = 0.90f)
                             .testTag("code_wrap_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.WrapText,
-                            contentDescription = if (wrapLines) "Отключить перенос строк" else "Перенос длинных строк",
+                            contentDescription = "Перенос строк",
                             tint = if (wrapLines) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -224,11 +229,12 @@ fun CodeBlockCard(
                         },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .expressivePress(pressedScale = 0.90f)
                             .testTag("code_copy_button")
                     ) {
                         Icon(
                             imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            contentDescription = "Копировать код",
+                            contentDescription = strings.copyCode,
                             tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -444,7 +450,8 @@ private fun ProseBlock(text: String) {
                         Text(
                             text = buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -465,7 +472,8 @@ private fun ProseBlock(text: String) {
                         Text(
                             text = buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -841,7 +849,7 @@ private fun highlightCode(
                     withStyle(
                         SpanStyle(
                             color = if (isJsonKey) palette.jsonKey else palette.string,
-                            fontWeight = if (isJsonKey) FontWeight.Medium else FontWeight.Normal
+                            fontWeight = if (isJsonKey) FontWeight.Bold else FontWeight.Medium
                         )
                     ) {
                         append(token)

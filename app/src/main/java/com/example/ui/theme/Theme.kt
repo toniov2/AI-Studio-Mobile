@@ -89,10 +89,10 @@ private val StudioLightColorScheme = lightColorScheme(
 )
 
 val StudioShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(34.dp)
 )
 
 @Composable
@@ -110,7 +110,16 @@ fun AIStudioTheme(
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (isDark) {
+                dynamicDarkColorScheme(context).copy(
+                    background = DarkBackground,
+                    surface = DarkSurface,
+                    surfaceContainerLowest = DarkSurfaceContainerLowest,
+                    surfaceContainerLow = DarkSurfaceContainerLow
+                )
+            } else {
+                dynamicLightColorScheme(context)
+            }
         }
         isDark -> StudioDarkColorScheme
         else -> StudioLightColorScheme

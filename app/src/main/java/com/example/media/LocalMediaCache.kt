@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.LruCache
 import androidx.core.content.FileProvider
 import com.example.model.AttachmentKind
 import com.example.model.AttachmentMeta
@@ -27,6 +28,11 @@ data class CachedGalleryItem(
 object LocalMediaCache {
     private const val MEDIA_DIR = "studio_media"
     private const val BINARY_DIR = "studio_attachments"
+    private const val THUMB_CACHE_BYTES = 16 * 1024 * 1024 // 16 MiB bounded thumbnail cache
+
+    private val thumbnailCache = object : LruCache<String, Bitmap>(THUMB_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
+    }
 
     private fun mediaDir(context: Context): File {
         val dir = File(context.applicationContext.filesDir, MEDIA_DIR)
@@ -48,6 +54,47 @@ object LocalMediaCache {
     private fun binaryCacheFileName(name: String, sizeBytes: Long): String {
         val sanitized = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
         return "${sizeBytes}_${sanitized}.bin"
+    }
+
+    fun calculateInSampleSize(rawWidth: Int, rawHeight: Int, maxDimension: Int): Int {
+        if (rawWidth <= 0 || rawHeight <= 0 || maxDimension <= 0) return 1
+        var inSampleSize = 1
+        while ((rawWidth / inSampleSize) > maxDimension || (rawHeight / inSampleSize) > maxDimension) {
+            inSampleSize *= 2
+        }
+        return inSampleSize.coerceAtLeast(1)
+    }
+
+    fun decodeSampledBitmapFromBytes(bytes: ByteArray, maxDimension: Int = 1600): Bitmap? {
+        if (bytes.isEmpty()) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun decodeSampledBitmapFromFile(file: File, maxDimension: Int = 1600): Bitmap? {
+        if (!file.exists() || file.length() <= 0L) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun resolveCachedImageFile(context: Context, meta: AttachmentMeta): File? {
@@ -130,16 +177,33 @@ object LocalMediaCache {
     }
 
     suspend fun clearAllCaches(context: Context) = withContext(Dispatchers.IO) {
+        thumbnailCache.evictAll()
         mediaDir(context).listFiles()?.forEach { runCatching { it.delete() } }
         binaryDir(context).listFiles()?.forEach { runCatching { it.delete() } }
     }
 
-    suspend fun loadBitmapFromFile(file: File): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            BitmapFactory.decodeFile(file.absolutePath)
-        } catch (_: Exception) {
-            null
+    suspend fun deleteGalleryFile(file: File): Boolean = withContext(Dispatchers.IO) {
+        val prefix = "${file.absolutePath}:"
+        thumbnailCache.snapshot().keys
+            .filter { it.startsWith(prefix) }
+            .forEach { thumbnailCache.remove(it) }
+        runCatching { file.delete() }.getOrDefault(false)
+    }
+
+    suspend fun loadThumbnailFromFile(file: File, maxDimension: Int = 512): Bitmap? {
+        val key = "${file.absolutePath}:$maxDimension:${file.lastModified()}"
+        thumbnailCache.get(key)?.let { cached ->
+            if (!cached.isRecycled) return cached
         }
+        return withContext(Dispatchers.IO) {
+            decodeSampledBitmapFromFile(file, maxDimension)?.also { bmp ->
+                thumbnailCache.put(key, bmp)
+            }
+        }
+    }
+
+    suspend fun loadBitmapFromFile(file: File, maxDimension: Int = 1600): Bitmap? = withContext(Dispatchers.IO) {
+        decodeSampledBitmapFromFile(file, maxDimension)
     }
 
     suspend fun saveToGallery(context: Context, sourceFile: File, displayName: String): Result<Uri> =
@@ -158,13 +222,20 @@ object LocalMediaCache {
                     val resolver = context.contentResolver
                     val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                         ?: return@withContext Result.failure(IllegalStateException("Не удалось создать запись в Галерее."))
-                    resolver.openOutputStream(uri)?.use { out ->
-                        sourceFile.inputStream().use { input -> input.copyTo(out) }
+                    try {
+                        val out = resolver.openOutputStream(uri)
+                            ?: throw IllegalStateException("Не удалось открыть поток для сохранения.")
+                        out.use { stream ->
+                            sourceFile.inputStream().use { input -> input.copyTo(stream) }
+                        }
+                        values.clear()
+                        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                        Result.success(uri)
+                    } catch (e: Exception) {
+                        runCatching { resolver.delete(uri, null, null) }
+                        throw e
                     }
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    Result.success(uri)
                 } else {
                     Result.failure(
                         IllegalStateException("Используйте кнопку «Поделиться», чтобы экспортировать изображение.")

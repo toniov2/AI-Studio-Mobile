@@ -1,5 +1,6 @@
 package com.example.security
 
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -8,7 +9,12 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 
 private const val TAG = "AppCheckInit"
@@ -24,6 +30,13 @@ private const val KEY_LAST_STATUS = "last_status"
 private const val KEY_LAST_ERROR = "last_error"
 private const val KEY_LAST_REFRESH_AT = "last_refresh_at"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
+
+// Firebase App Check emits Base64("{\"error\":\"UNKNOWN_ERROR\"}") = "eyJlcnJvciI..." when attestation fails internally.
+private const val DUMMY_ERROR_TOKEN_PREFIX = "eyJlcnJvciI"
+
+@Volatile
+private var installedProcessSignature: String? = null
+private val appCheckRecoveryMutex = Mutex()
 
 enum class AppCheckProviderMode(val label: String, val subtitle: String) {
     RECAPTCHA_AUTO(
@@ -52,6 +65,24 @@ data class AppCheckDiagnosticStatus(
     val lastRefreshEpochMs: Long
 )
 
+/**
+ * Validates that [token] is a genuine 3-part Firebase App Check JWT (not empty, not Firebase's
+ * Base64 dummy error payload `eyJlcnJvciI...`, and not expired).
+ */
+fun isValidAppCheckJwt(
+    token: String?,
+    expireTimeMillis: Long = Long.MAX_VALUE,
+    nowMs: Long = System.currentTimeMillis()
+): Boolean {
+    val trimmed = token?.trim().orEmpty()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.startsWith(DUMMY_ERROR_TOKEN_PREFIX)) return false
+    val segments = trimmed.split('.')
+    if (segments.size != 3 || segments.any { it.isBlank() }) return false
+    if (expireTimeMillis in 1..nowMs) return false
+    return true
+}
+
 private fun resolveRecaptchaSiteKey(context: Context): String? {
     val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
     if (resId == 0) return null
@@ -67,11 +98,18 @@ fun getAppCheckProviderMode(context: Context): AppCheckProviderMode {
     return AppCheckProviderMode.fromName(prefs.getString(KEY_PROVIDER_MODE, null))
 }
 
+fun getLastAppCheckDiagnosticError(context: Context): String? {
+    val prefs = context.applicationContext.getSharedPreferences(CUSTOM_PREFS_NAME, Context.MODE_PRIVATE)
+    return prefs.getString(KEY_LAST_ERROR, null)?.takeIf { it.isNotBlank() }
+}
+
 fun setAppCheckProviderMode(context: Context, mode: AppCheckProviderMode) {
     val appContext = context.applicationContext
     val customPrefs = appContext.getSharedPreferences(CUSTOM_PREFS_NAME, Context.MODE_PRIVATE)
     customPrefs.edit()
         .putString(KEY_PROVIDER_MODE, mode.name)
+        .remove(KEY_LAST_INSTALLED_MODE)
+        .remove(KEY_LAST_ERROR)
         .commit()
 
     runCatching {
@@ -79,25 +117,11 @@ fun setAppCheckProviderMode(context: Context, mode: AppCheckProviderMode) {
             FirebaseApp.initializeApp(appContext)
         }
         val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        val debugPrefs = appContext.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+        debugPrefs.edit().putBoolean(DEBUG_FROM_INTENT_KEY, false).commit()
         clearCachedTokenStore(appContext, persistenceKey)
-        when (mode) {
-            AppCheckProviderMode.RECAPTCHA_AUTO -> {
-                val siteKey = resolveRecaptchaSiteKey(appContext)
-                if (!siteKey.isNullOrBlank()) {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                    )
-                }
-            }
-            AppCheckProviderMode.DEBUG_TOKEN_MANUAL -> {
-                if (BuildConfig.DEBUG) {
-                    ensureDebugSecretExists(appContext, persistenceKey)
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        DebugAppCheckProviderFactory.getInstance()
-                    )
-                }
-            }
-        }
+        installedProcessSignature = null
+        installActiveProviderFactory(appContext, persistenceKey, forceReinstall = true)
     }
 }
 
@@ -122,6 +146,60 @@ private fun ensureDebugSecretExists(context: Context, persistenceKey: String): S
     return generated
 }
 
+private fun installActiveProviderFactory(
+    appContext: Context,
+    persistenceKey: String,
+    forceReinstall: Boolean = false
+): String {
+    val customPrefs = appContext.getSharedPreferences(CUSTOM_PREFS_NAME, Context.MODE_PRIVATE)
+    val debugPrefs = appContext.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+    val appCheck = FirebaseAppCheck.getInstance()
+    appCheck.setTokenAutoRefreshEnabled(true)
+
+    val hadTrustedIntentToken = BuildConfig.DEBUG &&
+        debugPrefs.getBoolean(DEBUG_FROM_INTENT_KEY, false) &&
+        !debugPrefs.getString(DEBUG_SECRET_KEY, null).isNullOrEmpty()
+
+    if (hadTrustedIntentToken) {
+        val sig = "INTENT_DEBUG:${debugPrefs.getString(DEBUG_SECRET_KEY, "")}"
+        if (forceReinstall || installedProcessSignature != sig) {
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+            installedProcessSignature = sig
+        }
+        return sig
+    }
+
+    val selectedMode = getAppCheckProviderMode(appContext)
+    val siteKey = resolveRecaptchaSiteKey(appContext)
+    return if (BuildConfig.DEBUG && (selectedMode == AppCheckProviderMode.DEBUG_TOKEN_MANUAL || siteKey.isNullOrBlank())) {
+        val sig = "MANUAL_DEBUG"
+        if (customPrefs.getString(KEY_LAST_INSTALLED_MODE, null) != sig) {
+            clearCachedTokenStore(appContext, persistenceKey)
+            customPrefs.edit().putString(KEY_LAST_INSTALLED_MODE, sig).commit()
+        }
+        ensureDebugSecretExists(appContext, persistenceKey)
+        if (forceReinstall || installedProcessSignature != sig) {
+            appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+            installedProcessSignature = sig
+        }
+        sig
+    } else if (!siteKey.isNullOrBlank()) {
+        val sig = "RECAPTCHA:$siteKey"
+        if (customPrefs.getString(KEY_LAST_INSTALLED_MODE, null) != "RECAPTCHA") {
+            clearCachedTokenStore(appContext, persistenceKey)
+            customPrefs.edit().putString(KEY_LAST_INSTALLED_MODE, "RECAPTCHA").commit()
+        }
+        if (forceReinstall || installedProcessSignature != sig) {
+            appCheck.installAppCheckProviderFactory(RecaptchaAppCheckProviderFactory.getInstance(siteKey))
+            installedProcessSignature = sig
+        }
+        sig
+    } else {
+        Log.e(TAG, "recaptcha_site_key string resource not found or blank in package.")
+        "UNCONFIGURED"
+    }
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         val appContext = context.applicationContext
@@ -138,69 +216,37 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
-            val hasTrustedIntentToken = !debugToken.isNullOrEmpty()
-            val hadTrustedIntentToken = debugPrefs.getBoolean(DEBUG_FROM_INTENT_KEY, false) &&
-                !debugPrefs.getString(DEBUG_SECRET_KEY, null).isNullOrEmpty()
-
-            if (hasTrustedIntentToken) {
+            if (!debugToken.isNullOrEmpty()) {
+                val previousToken = debugPrefs.getString(DEBUG_SECRET_KEY, null)
                 // Synchronous commit() ensures the secret is written before DebugAppCheckProviderFactory reads it.
                 debugPrefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .putBoolean(DEBUG_FROM_INTENT_KEY, true)
                     .commit()
-                if (customPrefs.getString(KEY_LAST_INSTALLED_MODE, null) != "INTENT_DEBUG") {
+                if (previousToken != debugToken ||
+                    customPrefs.getString(KEY_LAST_INSTALLED_MODE, null) != "INTENT_DEBUG"
+                ) {
                     clearCachedTokenStore(appContext, persistenceKey)
                     customPrefs.edit().putString(KEY_LAST_INSTALLED_MODE, "INTENT_DEBUG").commit()
+                    installedProcessSignature = null
                 }
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
+                val sig = "INTENT_DEBUG:$debugToken"
+                if (installedProcessSignature != sig) {
+                    val appCheck = FirebaseAppCheck.getInstance()
+                    appCheck.setTokenAutoRefreshEnabled(true)
+                    appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+                    installedProcessSignature = sig
+                }
                 Log.d(TAG, "App Check debug secret configured from Intent; DebugAppCheckProviderFactory installed.")
                 return
             }
+        }
 
-            if (hadTrustedIntentToken) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
-                Log.d(TAG, "App Check debug secret retained from prior Intent; DebugAppCheckProviderFactory installed.")
-                return
-            }
-
-            val selectedMode = getAppCheckProviderMode(appContext)
-            val siteKey = resolveRecaptchaSiteKey(appContext)
-            if (selectedMode == AppCheckProviderMode.DEBUG_TOKEN_MANUAL || siteKey.isNullOrBlank()) {
-                if (customPrefs.getString(KEY_LAST_INSTALLED_MODE, null) != "MANUAL_DEBUG") {
-                    clearCachedTokenStore(appContext, persistenceKey)
-                    customPrefs.edit().putString(KEY_LAST_INSTALLED_MODE, "MANUAL_DEBUG").commit()
-                }
-                ensureDebugSecretExists(appContext, persistenceKey)
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
-                Log.d(TAG, "DebugAppCheckProviderFactory installed (manual/fallback mode).")
-            } else {
-                if (customPrefs.getString(KEY_LAST_INSTALLED_MODE, null) != "RECAPTCHA") {
-                    clearCachedTokenStore(appContext, persistenceKey)
-                    customPrefs.edit().putString(KEY_LAST_INSTALLED_MODE, "RECAPTCHA").commit()
-                }
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                )
-                warmUpAppCheckAsync(appContext)
-                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed & warming up.")
-            }
-        } else {
-            val siteKey = resolveRecaptchaSiteKey(appContext)
-            if (!siteKey.isNullOrBlank()) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                )
-                warmUpAppCheckAsync(appContext)
-                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-            } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found or blank in package.")
-            }
+        val alreadyInstalled = installedProcessSignature != null
+        val sig = installActiveProviderFactory(appContext, persistenceKey, forceReinstall = false)
+        if (!alreadyInstalled && sig.startsWith("RECAPTCHA:")) {
+            warmUpAppCheckAsync(appContext)
+            Log.d(TAG, "RecaptchaAppCheckProviderFactory installed & warming up.")
         }
     } catch (e: Throwable) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
@@ -212,11 +258,22 @@ private fun warmUpAppCheckAsync(appContext: Context) {
         FirebaseAppCheck.getInstance().getAppCheckToken(false)
             .addOnSuccessListener { token ->
                 val customPrefs = appContext.getSharedPreferences(CUSTOM_PREFS_NAME, Context.MODE_PRIVATE)
-                customPrefs.edit()
-                    .putString(KEY_LAST_STATUS, "Токен получен (${token.token.take(8)}…)")
-                    .remove(KEY_LAST_ERROR)
-                    .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
-                    .apply()
+                if (isValidAppCheckJwt(token.token, token.expireTimeMillis)) {
+                    customPrefs.edit()
+                        .putString(KEY_LAST_STATUS, "Токен получен (${token.token.take(8)}…)")
+                        .remove(KEY_LAST_ERROR)
+                        .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
+                        .apply()
+                } else {
+                    Log.w(TAG, "App Check warm-up returned non-JWT placeholder token.")
+                    customPrefs.edit()
+                        .putString(KEY_LAST_STATUS, "Ожидание повторной проверки")
+                        .putString(
+                            KEY_LAST_ERROR,
+                            "Провайдер вернул пустой/тестовый ответ вместо JWT (проверьте сеть/reCAPTCHA)."
+                        )
+                        .apply()
+                }
             }
             .addOnFailureListener { err ->
                 Log.w(TAG, "App Check warm-up warning: ${err.message}")
@@ -229,38 +286,154 @@ private fun warmUpAppCheckAsync(appContext: Context) {
     }
 }
 
-suspend fun forceRefreshAppCheckToken(context: Context): Result<String> {
+private suspend fun probeRecaptchaFailureDetail(appContext: Context): String? {
+    val siteKey = resolveRecaptchaSiteKey(appContext) ?: return null
+    val app = appContext as? Application ?: return null
+    return try {
+        withTimeout(6_000L) {
+            val client = com.google.android.recaptcha.Recaptcha.fetchTaskClient(app, siteKey).await()
+            val tokenRes = client.executeTask(
+                com.google.android.recaptcha.RecaptchaAction.custom("app_check_probe")
+            ).await()
+            if (tokenRes.isNullOrBlank()) {
+                "reCAPTCHA вернула пустой токен"
+            } else {
+                null
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        val raw = t.localizedMessage ?: t.message ?: t::class.java.simpleName
+        "reCAPTCHA Enterprise: $raw"
+    }
+}
+
+/**
+ * Ensures a genuine, non-dummy, non-expired App Check JWT is available.
+ * If [forceRefresh] is true or the cached token is missing/expired/dummy (`eyJlcnJvciI...`),
+ * clears the cached App Check store, re-installs the provider factory, and retries cleanly.
+ */
+suspend fun ensureValidAppCheckToken(
+    context: Context,
+    forceRefresh: Boolean = false
+): Result<String> {
     val appContext = context.applicationContext
     val customPrefs = appContext.getSharedPreferences(CUSTOM_PREFS_NAME, Context.MODE_PRIVATE)
-    return try {
-        if (FirebaseApp.getApps(appContext).isEmpty()) {
-            FirebaseApp.initializeApp(appContext)
-        }
-        val persistenceKey = FirebaseApp.getInstance().persistenceKey
-        val firstAttempt = runCatching {
-            FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
-        }
-        val tokenResult = if (firstAttempt.isSuccess) {
-            firstAttempt.getOrThrow()
-        } else {
-            // Clear potentially corrupted cached App Check store and retry once
+
+    return appCheckRecoveryMutex.withLock {
+        try {
+            if (FirebaseApp.getApps(appContext).isEmpty()) {
+                FirebaseApp.initializeApp(appContext)
+            }
+            val persistenceKey = FirebaseApp.getInstance().persistenceKey
+            installActiveProviderFactory(appContext, persistenceKey, forceReinstall = false)
+
+            if (!forceRefresh) {
+                val cachedAttempt = runCatching {
+                    withTimeout(10_000L) {
+                        FirebaseAppCheck.getInstance().getAppCheckToken(false).await()
+                    }
+                }.getOrNull()
+
+                if (cachedAttempt != null && isValidAppCheckJwt(cachedAttempt.token, cachedAttempt.expireTimeMillis)) {
+                    val prefix = cachedAttempt.token.take(10)
+                    customPrefs.edit()
+                        .putString(KEY_LAST_STATUS, "Активен ($prefix…)")
+                        .remove(KEY_LAST_ERROR)
+                        .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
+                        .apply()
+                    return@withLock Result.success(cachedAttempt.token)
+                }
+            }
+
+            // First try a clean refresh on the already-installed provider before clearing stores and reinstalling.
+            val directRefresh = runCatching {
+                withTimeout(12_000L) {
+                    FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
+                }
+            }.getOrNull()
+            if (directRefresh != null && isValidAppCheckJwt(directRefresh.token, directRefresh.expireTimeMillis)) {
+                val prefix = directRefresh.token.take(10)
+                customPrefs.edit()
+                    .putString(KEY_LAST_STATUS, "Активен (обновлен: $prefix…)")
+                    .remove(KEY_LAST_ERROR)
+                    .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
+                    .apply()
+                return@withLock Result.success(directRefresh.token)
+            }
+
+            // Recovery pass: clear possibly corrupted/expired store, re-install provider factory, and request fresh JWT
             clearCachedTokenStore(appContext, persistenceKey)
-            FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
+            val activeSig = installActiveProviderFactory(appContext, persistenceKey, forceReinstall = true)
+            delay(350L)
+
+            var lastException: Throwable? = null
+            var lastTokenRaw: String? = null
+            for (attempt in 0..1) {
+                val attemptRes = runCatching {
+                    withTimeout(14_000L) {
+                        FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
+                    }
+                }
+                val tokenObj = attemptRes.getOrNull()
+                if (tokenObj != null && isValidAppCheckJwt(tokenObj.token, tokenObj.expireTimeMillis)) {
+                    val prefix = tokenObj.token.take(10)
+                    customPrefs.edit()
+                        .putString(KEY_LAST_STATUS, "Активен (обновлен: $prefix…)")
+                        .remove(KEY_LAST_ERROR)
+                        .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
+                        .apply()
+                    return@withLock Result.success(tokenObj.token)
+                }
+                lastTokenRaw = tokenObj?.token
+                lastException = attemptRes.exceptionOrNull()
+                if (attempt == 0) {
+                    clearCachedTokenStore(appContext, persistenceKey)
+                    delay(650L)
+                }
+            }
+
+            val recaptchaDetail = if (activeSig.startsWith("RECAPTCHA:") && lastException == null) {
+                probeRecaptchaFailureDetail(appContext)
+            } else {
+                null
+            }
+
+            val diagnosticMessage = when {
+                lastException != null -> lastException.localizedMessage ?: lastException.message ?: "Ошибка App Check"
+                !recaptchaDetail.isNullOrBlank() -> recaptchaDetail
+                lastTokenRaw?.startsWith(DUMMY_ERROR_TOKEN_PREFIX) == true -> {
+                    if (activeSig.startsWith("RECAPTCHA:")) {
+                        "reCAPTCHA не выдала валидный токен (проверьте Google Play Сервисы, VPN, системное время или переключитесь на Debug UUID в Профиле)"
+                    } else {
+                        "Debug UUID не принят сервером Firebase App Check (добавьте UUID в Firebase Console → App Check)"
+                    }
+                }
+                else -> "Не удалось получить валидный JWT-токен App Check"
+            }
+
+            customPrefs.edit()
+                .putString(KEY_LAST_STATUS, "Ошибка аттестации")
+                .putString(KEY_LAST_ERROR, diagnosticMessage)
+                .apply()
+            Result.failure(IllegalStateException(diagnosticMessage, lastException))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            val msg = t.localizedMessage ?: t.message ?: "Не удалось получить токен"
+            customPrefs.edit()
+                .putString(KEY_LAST_STATUS, "Ошибка аттестации")
+                .putString(KEY_LAST_ERROR, msg)
+                .apply()
+            Result.failure(t)
         }
-        val prefix = tokenResult.token.take(10)
-        customPrefs.edit()
-            .putString(KEY_LAST_STATUS, "Активен (обновлен: $prefix…)")
-            .remove(KEY_LAST_ERROR)
-            .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
-            .apply()
-        Result.success("Токен App Check обновлен ($prefix…)")
-    } catch (t: Throwable) {
-        val msg = t.localizedMessage ?: t.message ?: "Не удалось получить токен"
-        customPrefs.edit()
-            .putString(KEY_LAST_STATUS, "Ошибка аттестации")
-            .putString(KEY_LAST_ERROR, msg)
-            .apply()
-        Result.failure(t)
+    }
+}
+
+suspend fun forceRefreshAppCheckToken(context: Context): Result<String> {
+    return ensureValidAppCheckToken(context, forceRefresh = true).map { token ->
+        "Токен App Check подтвержден (${token.take(10)}…)"
     }
 }
 

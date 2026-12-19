@@ -152,23 +152,35 @@ class StudioTtsController(context: Context) {
         }
     }
 
-    fun toggleSpeak(messageId: String, rawText: String, speechRate: Float = 1.0f): Result<Unit> {
-        val engine = tts ?: return Result.failure(IllegalStateException("TTS не инициализирован."))
+    fun toggleSpeak(
+        messageId: String,
+        rawText: String,
+        speechRate: Float = 1.0f,
+        preferredLanguageTag: String? = null,
+        codeBlockOmittedPhrase: String = " Блок кода опущен. "
+    ): Result<Unit> {
+        val engine = tts ?: return Result.failure(IllegalStateException("TTS is not initialized."))
         if (!isReady) {
-            return Result.failure(IllegalStateException("Синтезатор речи еще загружается."))
+            return Result.failure(IllegalStateException("Speech synthesizer is still loading."))
         }
         if (_speakingMessageId.value == messageId) {
             stop()
             return Result.success(Unit)
         }
 
-        val cleanText = cleanMarkdownForSpeech(rawText)
+        val cleanText = cleanMarkdownForSpeech(rawText, codeBlockOmittedPhrase)
         if (cleanText.isBlank()) {
-            return Result.failure(IllegalStateException("Нет текста для озвучивания."))
+            return Result.failure(IllegalStateException("No text to speak."))
         }
 
         val hasCyrillic = cleanText.any { it in '\u0400'..'\u04FF' }
-        val targetLocale = if (hasCyrillic) Locale.forLanguageTag("ru-RU") else Locale.US
+        val targetLocale = when {
+            !preferredLanguageTag.isNullOrBlank() && (hasCyrillic == (preferredLanguageTag.startsWith("ru") || preferredLanguageTag.startsWith("uk"))) ->
+                Locale.forLanguageTag(preferredLanguageTag)
+            hasCyrillic -> Locale.forLanguageTag("ru-RU")
+            !preferredLanguageTag.isNullOrBlank() -> Locale.forLanguageTag(preferredLanguageTag)
+            else -> Locale.US
+        }
         val langResult = engine.setLanguage(targetLocale)
         if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
             engine.language = Locale.getDefault()
@@ -212,9 +224,12 @@ class StudioTtsController(context: Context) {
         private val LIST_PREFIX_REGEX = Regex("^\\s*(?:[-*>+]|\\d+\\.)\\s+", RegexOption.MULTILINE)
         private val EMPHASIS_REGEX = Regex("(\\*\\*\\*|\\*\\*|__|~~|\\*)")
 
-        internal fun cleanMarkdownForSpeech(raw: String): String {
+        internal fun cleanMarkdownForSpeech(
+            raw: String,
+            codeBlockOmittedPhrase: String = " Блок кода опущен. "
+        ): String {
             return raw
-                .replace(CODE_FENCE_REGEX, " Блок кода опущен. ")
+                .replace(CODE_FENCE_REGEX, codeBlockOmittedPhrase)
                 .replace(INLINE_CODE_REGEX, "$1")
                 .replace(MARKDOWN_IMAGE_REGEX, "$1")
                 .replace(MARKDOWN_LINK_REGEX, "$1")

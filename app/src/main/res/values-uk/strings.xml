@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Studio</string>
+    <string name="auth_subtitle">Мобільна студія промптів та мультимодального аналізу Gemini</string>
+    <string name="auth_sign_in_google">Увійти через Google</string>
+    <string name="auth_sync_hint">Історія чатів, системні інструкції та пресети синхронізуються з вашим Google-акаунтом.</string>
+    <string name="new_chat">Новий чат</string>
+    <string name="run_settings">Параметри запуску</string>
+    <string name="system_instructions">Системна інструкція</string>
+    <string name="system_instructions_hint">Задайте роль моделі, стиль відповіді або формат виводу…</string>
+    <string name="prompt_placeholder">Введіть промпт або прикріпіть фото, документ, аудіо…</string>
+    <string name="history_title">Історія</string>
+    <string name="presets_title">Пресети</string>
+    <string name="save_preset">Зберегти як пресет</string>
+    <string name="attach_photo">Фото</string>
+    <string name="attach_document">Документ</string>
+    <string name="attach_audio">Аудіофайл</string>
+    <string name="record_voice">Голосовий ввід</string>
+    <string name="stop_recording">Зупинити диктування</string>
+    <string name="sign_out">Вийти</string>
+</resources>

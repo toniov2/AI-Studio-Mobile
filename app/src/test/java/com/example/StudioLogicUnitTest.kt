@@ -7,7 +7,9 @@ import com.example.data.MathExpressionEvaluator
 import com.example.data.StudioCloudRepository
 import com.example.data.StudioUserPreferences
 import com.example.data.ThemePreferencesRepository
+import com.example.media.LocalMediaCache
 import com.example.media.StudioTtsController
+import com.example.model.AppLanguage
 import com.example.model.AttachmentKind
 import com.example.model.ChatMessage
 import com.example.model.DEFAULT_STARTER_CARDS
@@ -27,10 +29,16 @@ import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
 import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
+import com.example.security.isValidAppCheckJwt
 import com.example.ui.MarkdownBlock
 import com.example.ui.PreviewArtifactExtractor
 import com.example.ui.StudioWorkspaceConfig
+import com.example.ui.i18n.resolveEffectiveLanguage
+import com.example.ui.i18n.studioStringsFor
 import com.example.ui.parseMarkdownBlocks
+import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.computeNeighborWaveTargets
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -449,5 +457,153 @@ class StudioLogicUnitTest {
         assertTrue(artifact.htmlDocument.contains("text/babel"))
         assertTrue(artifact.htmlDocument.contains("border-radius: 999px;"))
         assertTrue(artifact.htmlDocument.contains("function App()"))
+    }
+
+    @Test
+    fun `app check jwt validator rejects dummy error payload blanks malformed and expired tokens`() {
+        assertFalse(isValidAppCheckJwt(null))
+        assertFalse(isValidAppCheckJwt("   "))
+        // Firebase dummy error payload: Base64("{\"error\":\"UNKNOWN_ERROR\"}")
+        assertFalse(isValidAppCheckJwt("eyJlcnJvciI6IlVOS05PV05fRVJST1IifQ=="))
+        assertFalse(isValidAppCheckJwt("single_segment_without_dots"))
+        assertFalse(isValidAppCheckJwt("hdr..sig"))
+        assertFalse(
+            isValidAppCheckJwt(
+                token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2ln",
+                expireTimeMillis = 1_000L,
+                nowMs = 2_000L
+            )
+        )
+        assertTrue(
+            isValidAppCheckJwt(
+                token = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2ln",
+                expireTimeMillis = 5_000L,
+                nowMs = 2_000L
+            )
+        )
+    }
+
+    @Test
+    fun `pixelplay wave physics enlarges pressed item and glides neighbors horizontally at unit scale`() {
+        val (heldScale, heldOffset) = computeNeighborWaveTargets(
+            index = 2,
+            activeIndex = 2,
+            isHolding = true,
+            enabled = true
+        )
+        assertEquals(1.12f, heldScale, 0.001f)
+        assertEquals(0f, heldOffset, 0.001f)
+
+        val (pulseScale, pulseOffset) = computeNeighborWaveTargets(
+            index = 2,
+            activeIndex = 2,
+            isHolding = false,
+            enabled = true
+        )
+        assertEquals(1.07f, pulseScale, 0.001f)
+        assertEquals(0f, pulseOffset, 0.001f)
+
+        val (leftScale, leftOffset) = computeNeighborWaveTargets(
+            index = 1,
+            activeIndex = 2,
+            isHolding = false,
+            enabled = true
+        )
+        assertEquals(1.0f, leftScale, 0.001f)
+        assertTrue(leftOffset < 0f)
+
+        val (rightScale, rightOffset) = computeNeighborWaveTargets(
+            index = 3,
+            activeIndex = 2,
+            isHolding = false,
+            enabled = true
+        )
+        assertEquals(1.0f, rightScale, 0.001f)
+        assertTrue(rightOffset > 0f)
+    }
+
+    @Test
+    fun `app language resolution and studioStringsFor cover all 5 locales with beta labels`() {
+        assertEquals(AppLanguage.RU, resolveEffectiveLanguage(AppLanguage.SYSTEM, Locale.forLanguageTag("ru")))
+        assertEquals(AppLanguage.UK, resolveEffectiveLanguage(AppLanguage.SYSTEM, Locale.forLanguageTag("uk")))
+        assertEquals(AppLanguage.DE, resolveEffectiveLanguage(AppLanguage.SYSTEM, Locale.forLanguageTag("de")))
+        assertEquals(AppLanguage.ES, resolveEffectiveLanguage(AppLanguage.SYSTEM, Locale.forLanguageTag("es")))
+        assertEquals(AppLanguage.EN, resolveEffectiveLanguage(AppLanguage.SYSTEM, Locale.forLanguageTag("fr")))
+        assertEquals(AppLanguage.DE, resolveEffectiveLanguage(AppLanguage.DE, Locale.forLanguageTag("ru")))
+
+        val explicitLocales = listOf(
+            AppLanguage.RU,
+            AppLanguage.EN,
+            AppLanguage.UK,
+            AppLanguage.DE,
+            AppLanguage.ES
+        )
+        val authSignInLabels = explicitLocales.map { lang ->
+            val strings = studioStringsFor(lang)
+            assertTrue("Beta pill empty for $lang", strings.betaPillLabel.isNotBlank())
+            assertTrue("Beta changelog empty for $lang", strings.betaChangelogItems.isNotEmpty())
+            assertTrue("Missing v1.8 mention for $lang", strings.betaPillLabel.contains("1.8"))
+            assertEquals(StudioRunMode.entries.size, strings.runModeNames.size)
+            assertEquals(ThemeMode.entries.size, strings.themeModeNames.size)
+            assertEquals(StudioThinkingLevel.entries.size, strings.thinkingLevelNames.size)
+            strings.authSignInGoogle
+        }.toSet()
+        assertEquals(5, authSignInLabels.size)
+    }
+
+    @Test
+    fun `media cache calculateInSampleSize computes power of 2 downsampling cleanly`() {
+        assertEquals(1, LocalMediaCache.calculateInSampleSize(300, 300, 512))
+        assertEquals(2, LocalMediaCache.calculateInSampleSize(1024, 1024, 512))
+        assertEquals(8, LocalMediaCache.calculateInSampleSize(4000, 3000, 512))
+        assertEquals(1, LocalMediaCache.calculateInSampleSize(0, 0, 512))
+    }
+
+    @Test
+    fun `gemini helium model option and quota spec are configured cleanly`() {
+        val helium = StudioModelOption.fromModelId("gemini-helium")
+        assertEquals(StudioModelOption.GEMINI_HELIUM, helium)
+        assertEquals("Gemini Helium", helium.displayName)
+        assertEquals(StudioThinkingLevel.MINIMAL, helium.coerceThinkingLevel(StudioThinkingLevel.MINIMAL))
+        assertEquals(StudioThinkingLevel.HIGH, helium.coerceThinkingLevel(StudioThinkingLevel.HIGH))
+
+        val spec = SparkModelQuotaSpec.forModelId("gemini-helium")
+        assertEquals("Gemini Helium", spec.displayName)
+        assertTrue(spec.rpmLimit > 0 && spec.rpdLimit > 0)
+    }
+
+    @Test
+    fun `sanitizeConversationHistory enforces alternating roles and strips trailing failed user turns`() {
+        val repo = com.example.data.GeminiStudioRepository()
+        val fewShot = listOf(
+            com.google.firebase.ai.type.content("user") { text("ex q") },
+            com.google.firebase.ai.type.content("model") { text("ex a") }
+        )
+        val rawHistory = listOf(
+            com.google.firebase.ai.type.content("model") { text("orphan leading model") },
+            com.google.firebase.ai.type.content("user") { text("u1") },
+            com.google.firebase.ai.type.content("user") { text("u2 consecutive") },
+            com.google.firebase.ai.type.content("model") { text("m1") },
+            com.google.firebase.ai.type.content("model") { text("m2 consecutive") },
+            com.google.firebase.ai.type.content("user") { text("failed trailing user") }
+        )
+
+        val cleaned = repo.sanitizeConversationHistory(fewShot, rawHistory, dropTrailingUserTurn = true)
+        assertEquals(4, cleaned.size)
+        assertEquals("user", cleaned[0].role)
+        assertEquals("model", cleaned[1].role)
+        assertEquals("user", cleaned[2].role)
+        assertEquals(2, cleaned[2].parts.size)
+        assertEquals("model", cleaned[3].role)
+        assertEquals(2, cleaned[3].parts.size)
+    }
+
+    @Test
+    fun `formatReadableAiError explains 400, 404, Blaze billing, and DNS failures clearly`() {
+        val repo = com.example.data.GeminiStudioRepository()
+        assertTrue(repo.formatReadableAiError(IllegalStateException("HTTP 400 INVALID_ARGUMENT: thinking_level")).contains("400"))
+        assertTrue(repo.formatReadableAiError(IllegalStateException("404 NOT_FOUND for api version")).contains("404"))
+        assertTrue(repo.formatReadableAiError(IllegalStateException("FAILED_PRECONDITION: requires Blaze billing")).contains("Blaze"))
+        assertTrue(repo.formatReadableAiError(java.net.UnknownHostException("firebase.googleapis.com")).contains("DNS"))
     }
 }

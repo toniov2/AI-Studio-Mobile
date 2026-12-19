@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppLanguage
 import com.example.model.BookmarkedReply
 import com.example.model.CustomFunctionDef
 import com.example.model.DictationLanguage
@@ -20,10 +21,10 @@ import com.example.model.TokenUsageSummary
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,6 +38,7 @@ data class StudioUserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColorsEnabled: Boolean = true,
     val ambientBlurEnabled: Boolean = true,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val dictationLanguage: DictationLanguage = DictationLanguage.AUTO,
     val pinnedSessionIds: Set<String> = emptySet(),
     val ttsSpeed: Float = 1.0f,
@@ -53,6 +55,7 @@ class ThemePreferencesRepository(private val context: Context) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val dynamicColorsKey = booleanPreferencesKey("dynamic_colors_enabled")
     private val ambientBlurKey = booleanPreferencesKey("ambient_blur_enabled")
+    private val appLanguageKey = stringPreferencesKey("app_language")
     private val dictationLangKey = stringPreferencesKey("dictation_language")
     private val pinnedSessionsKey = stringSetPreferencesKey("pinned_session_ids")
     private val ttsSpeedKey = floatPreferencesKey("tts_speed")
@@ -66,26 +69,23 @@ class ThemePreferencesRepository(private val context: Context) {
     private val usageStatsKey = stringPreferencesKey("studio_usage_stats_json")
 
     val themeMode: Flow<ThemeMode> = context.studioPrefsDataStore.data
-        .catch { e ->
-            if (e is IOException) emit(emptyPreferences()) else emit(emptyPreferences())
-        }
-        .map { prefs ->
-            ThemeMode.fromName(prefs[themeModeKey])
-        }
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> ThemeMode.fromName(prefs[themeModeKey]) }
+        .distinctUntilChanged()
 
     val dynamicColorsEnabled: Flow<Boolean> = context.studioPrefsDataStore.data
-        .catch { _ -> emit(emptyPreferences()) }
+        .catch { emit(emptyPreferences()) }
         .map { prefs -> prefs[dynamicColorsKey] ?: true }
+        .distinctUntilChanged()
 
     val userPreferences: Flow<StudioUserPreferences> = context.studioPrefsDataStore.data
-        .catch { _ ->
-            emit(emptyPreferences())
-        }
+        .catch { emit(emptyPreferences()) }
         .map { prefs ->
             StudioUserPreferences(
                 themeMode = ThemeMode.fromName(prefs[themeModeKey]),
                 dynamicColorsEnabled = prefs[dynamicColorsKey] ?: true,
                 ambientBlurEnabled = prefs[ambientBlurKey] ?: true,
+                appLanguage = AppLanguage.fromName(prefs[appLanguageKey]),
                 dictationLanguage = DictationLanguage.fromName(prefs[dictationLangKey]),
                 pinnedSessionIds = prefs[pinnedSessionsKey].orEmpty(),
                 ttsSpeed = (prefs[ttsSpeedKey] ?: 1.0f).coerceIn(0.75f, 1.6f),
@@ -98,9 +98,10 @@ class ThemePreferencesRepository(private val context: Context) {
                 bookmarkedReplies = decodeBookmarkedReplies(prefs[bookmarksKey])
             )
         }
+        .distinctUntilChanged()
 
     val usageStats: Flow<StudioUsageStats> = context.studioPrefsDataStore.data
-        .catch { _ -> emit(emptyPreferences()) }
+        .catch { emit(emptyPreferences()) }
         .map { prefs ->
             val decoded = decodeUsageStats(prefs[usageStatsKey])
             val today = todayDateKey()
@@ -115,6 +116,7 @@ class ThemePreferencesRepository(private val context: Context) {
                 decoded
             }
         }
+        .distinctUntilChanged()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         runCatching {
@@ -136,6 +138,14 @@ class ThemePreferencesRepository(private val context: Context) {
         runCatching {
             context.studioPrefsDataStore.edit { prefs ->
                 prefs[ambientBlurKey] = enabled
+            }
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        runCatching {
+            context.studioPrefsDataStore.edit { prefs ->
+                prefs[appLanguageKey] = language.name
             }
         }
     }

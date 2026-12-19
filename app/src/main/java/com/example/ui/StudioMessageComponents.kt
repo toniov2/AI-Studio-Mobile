@@ -2,8 +2,10 @@ package com.example.ui
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -16,10 +18,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,11 +36,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -105,7 +111,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -113,6 +118,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -121,14 +127,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
 import com.example.R
 import com.example.media.LocalMediaCache
 import com.example.media.formatFileSize
 import com.example.model.AttachmentKind
 import com.example.model.AttachmentMeta
 import com.example.model.ChatMessage
-import com.example.model.DEFAULT_STARTER_CARDS
 import com.example.model.MessageTelemetry
 import com.example.model.QUICK_FOLLOW_UP_ACTIONS
 import com.example.model.QuickFollowUpAction
@@ -140,9 +144,14 @@ import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
 import com.example.model.StudioUsageStats
 import com.example.model.ToolCallTrace
+import com.example.ui.i18n.LocalStudioStrings
 import com.example.ui.theme.AnimatedVoiceEqualizerBars
+import com.example.ui.theme.ExpressiveBetaBadge
 import com.example.ui.theme.ExpressiveCoralBadge
 import com.example.ui.theme.ExpressiveLivingShapeBadge
+import com.example.ui.theme.ExpressiveMorphButton
+import com.example.ui.theme.ExpressiveMorphIconButton
+import com.example.ui.theme.ExpressiveMorphPill
 import com.example.ui.theme.ExpressiveOnCoralBadge
 import com.example.ui.theme.ExpressiveOnPlumContainer
 import com.example.ui.theme.ExpressiveOnSapphireBadge
@@ -152,19 +161,23 @@ import com.example.ui.theme.ExpressiveSapphireBadge
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveStaggeredReveal
 import com.example.ui.theme.ExpressiveTealBadge
+import com.example.ui.theme.FrostedSurfaceStyle
 import com.example.ui.theme.GeminiEmerald
 import com.example.ui.theme.GeminiPulseDot
 import com.example.ui.theme.NeighborBounceState
 import com.example.ui.theme.StudioCodeTextStyle
+import com.example.ui.theme.StudioFrostedChromeBackdrop
 import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.expressivePress
-import com.example.ui.theme.floatingDrift
 import com.example.ui.theme.neighborBounce
 import com.example.ui.theme.rememberAnimatedCounter
 import com.example.ui.theme.rememberGeminiAuroraBrush
 import com.example.ui.theme.rememberNeighborBounceState
+import com.example.ui.theme.studioShimmer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -181,6 +194,7 @@ fun EmptyStudioWorkspace(
     runMode: StudioRunMode = StudioRunMode.CHAT,
     appPlatform: StudioAppPlatform = StudioAppPlatform.REACT,
     usageStats: StudioUsageStats = StudioUsageStats(),
+    blurEnabled: Boolean = true,
     onStarterCardClick: (StarterPromptCard) -> Unit,
     onSelectAppPlatform: (StudioAppPlatform) -> Unit = {},
     onApplyAppTemplate: (StudioAppPlatform) -> Unit = {},
@@ -188,6 +202,7 @@ fun EmptyStudioWorkspace(
     onOpenPreview: () -> Unit = {},
     onOpenQuotaProfile: () -> Unit = {}
 ) {
+    val strings = LocalStudioStrings.current
     val topClusterBounce = rememberNeighborBounceState()
     val starterBounce = rememberNeighborBounceState()
     val modelSpec = SparkModelQuotaSpec.forModelId(modelOption.modelId)
@@ -199,10 +214,11 @@ fun EmptyStudioWorkspace(
         animationSpec = StudioMotion.gentleSpatialSpring(),
         label = "emptyQuotaRatio"
     )
+    val starterCards = strings.localizedStarterCards
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTwoColumnGrid = maxWidth >= 600.dp
-        val cardPairs = remember { DEFAULT_STARTER_CARDS.chunked(2) }
+        val cardPairs = remember(starterCards) { starterCards.chunked(2) }
 
         LazyColumn(
             modifier = Modifier
@@ -212,7 +228,7 @@ fun EmptyStudioWorkspace(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // PixelPlay top utility badge row: [ β v1.5 • Spark ]        ( ⚡ ) ( ⚙ )
+            // PixelPlay top utility badge row: [ Beta Test v1.8 ]        ( ⚡ ) ( ⚙ )
             item(key = "pixelplay_top_badge_row") {
                 ExpressiveStaggeredReveal(index = 0) {
                     Row(
@@ -220,65 +236,46 @@ fun EmptyStudioWorkspace(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
+                        ExpressiveBetaBadge(
+                            label = strings.betaPillLabel,
                             onClick = onOpenQuotaProfile,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
                                 .neighborBounce(topClusterBounce, 0)
                                 .testTag("empty_beta_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                GeminiPulseDot(color = GeminiEmerald, size = 7.dp)
-                                Text(
-                                    text = "β v${BuildConfig.VERSION_NAME} • Spark",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
+                        )
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
+                            ExpressiveMorphIconButton(
                                 onClick = onOpenQuotaProfile,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .neighborBounce(topClusterBounce, 1)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Bolt,
-                                        contentDescription = "Лимиты и аккаунт",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                visualSize = 38.dp,
+                                restingRadius = 19.dp,
+                                selectedRadius = 12.dp,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.neighborBounce(topClusterBounce, 1)
+                            ) { tint ->
+                                Icon(
+                                    imageVector = Icons.Outlined.Bolt,
+                                    contentDescription = strings.quotaTooltip,
+                                    tint = tint,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                            Surface(
+                            ExpressiveMorphIconButton(
                                 onClick = onOpenSettings,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .neighborBounce(topClusterBounce, 2)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Tune,
-                                        contentDescription = "Параметры запуска",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                visualSize = 38.dp,
+                                restingRadius = 19.dp,
+                                selectedRadius = 12.dp,
+                                modifier = Modifier.neighborBounce(topClusterBounce, 2)
+                            ) { tint ->
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = strings.settingsShortcutDesc,
+                                    tint = tint,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
@@ -300,7 +297,7 @@ fun EmptyStudioWorkspace(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "AI\nСтудия",
+                                text = strings.emptyHeroTitle,
                                 style = MaterialTheme.typography.displaySmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     lineHeight = 38.sp
@@ -308,7 +305,7 @@ fun EmptyStudioWorkspace(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "${modelOption.displayName} • без подписки",
+                                text = "${modelOption.displayName} • ${strings.quotaCardTier}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -316,24 +313,23 @@ fun EmptyStudioWorkspace(
                             )
                         }
 
-                        Surface(
+                        ExpressiveMorphIconButton(
                             onClick = onOpenPreview,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shadowElevation = 4.dp,
+                            visualSize = 58.dp,
+                            restingRadius = 29.dp,
+                            selectedRadius = 18.dp,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier
-                                .size(58.dp)
                                 .expressivePress(pressedScale = 0.88f)
                                 .testTag("empty_open_preview_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Visibility,
-                                    contentDescription = "Открыть Live Превью",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(25.dp)
-                                )
-                            }
+                        ) { tint ->
+                            Icon(
+                                imageVector = Icons.Outlined.Visibility,
+                                contentDescription = strings.openPreviewButton,
+                                tint = tint,
+                                modifier = Modifier.size(25.dp)
+                            )
                         }
                     }
                 }
@@ -343,8 +339,9 @@ fun EmptyStudioWorkspace(
             item(key = "pixelplay_floating_cluster") {
                 ExpressiveStaggeredReveal(index = 2) {
                     PixelPlayHeroFloatingCluster(
+                        previewLabel = strings.previewLabel,
                         onClickStarterIndex = { idx ->
-                            DEFAULT_STARTER_CARDS.getOrNull(idx)?.let(onStarterCardClick)
+                            starterCards.getOrNull(idx)?.let(onStarterCardClick)
                         },
                         onOpenPreview = onOpenPreview
                     )
@@ -388,12 +385,12 @@ fun EmptyStudioWorkspace(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "SPARK • БЕСПЛАТНЫЙ ТАРИФ",
+                                    text = strings.quotaCardTier.uppercase(),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    text = "Осталось ~$animatedRemaining / ${modelSpec.rpdLimit} запр. • ${modelOption.shortBadge}",
+                                    text = "${strings.quotaCardRemaining(animatedRemaining, modelSpec.rpdLimit)} • ${modelOption.shortBadge}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.84f),
                                     maxLines = 1,
@@ -421,7 +418,7 @@ fun EmptyStudioWorkspace(
                                     shape = ExpressiveShapes.ScallopFlower,
                                     containerColor = ExpressivePlumContainer,
                                     size = 34.dp,
-                                    rotationDegreesAmplitude = 10f,
+                                    animateRotation = false,
                                     modifier = Modifier.offset(x = (-42).dp)
                                 ) {
                                     Icon(
@@ -468,99 +465,104 @@ fun EmptyStudioWorkspace(
                 }
             }
 
-            // Google AI Studio App Builder Quick Platform Shelf (React / Android / Node.js / Web)
+            // Google AI Studio App Builder Quick Platform Shelf (Frosted Glass Card)
             item(key = "app_builder_platform_shelf") {
                 ExpressiveStaggeredReveal(index = 4) {
                     val platformBounce = rememberNeighborBounceState()
+                    val shelfShape = RoundedCornerShape(22.dp)
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = shelfShape,
+                        color = Color.Transparent,
                         border = BorderStroke(
                             1.dp,
                             if (runMode == StudioRunMode.APP_BUILDER) {
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                             } else {
-                                MaterialTheme.colorScheme.outlineVariant
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                             }
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(shelfShape)
                             .testTag("empty_app_builder_shelf")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            StudioFrostedChromeBackdrop(
+                                enabled = blurEnabled,
+                                baseColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                style = FrostedSurfaceStyle.GLASS_CARD,
+                                shape = shelfShape,
+                                modifier = Modifier.matchParentSize()
+                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Apps,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "AI Studio Build • Создание приложений",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                if (runMode == StudioRunMode.APP_BUILDER) {
-                                    TextButton(
-                                        onClick = { onApplyAppTemplate(appPlatform) },
-                                        modifier = Modifier.height(30.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Apps,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Text(
-                                            text = "Шаблон",
-                                            style = MaterialTheme.typography.labelSmall
+                                            text = strings.appBuilderTitle,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
+                                    if (runMode == StudioRunMode.APP_BUILDER) {
+                                        TextButton(
+                                            onClick = { onApplyAppTemplate(appPlatform) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Text(
+                                                text = strings.appBuilderTemplateBtn,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                StudioAppPlatform.entries.forEachIndexed { idx, platform ->
-                                    val selected = runMode == StudioRunMode.APP_BUILDER && appPlatform == platform
-                                    Surface(
-                                        onClick = {
-                                            onSelectAppPlatform(platform)
-                                            onApplyAppTemplate(platform)
-                                        },
-                                        shape = CircleShape,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surface
-                                        },
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                        ),
-                                        modifier = Modifier
-                                            .neighborBounce(platformBounce, idx)
-                                            .testTag("empty_platform_${platform.name.lowercase()}")
-                                    ) {
-                                        Text(
-                                            text = platform.label,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            ),
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    StudioAppPlatform.entries.forEachIndexed { idx, platform ->
+                                        val selected = runMode == StudioRunMode.APP_BUILDER && appPlatform == platform
+                                        ExpressiveMorphPill(
+                                            selected = selected,
+                                            onClick = {
+                                                onSelectAppPlatform(platform)
+                                                onApplyAppTemplate(platform)
                                             },
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                        )
+                                            unselectedRadius = 12.dp,
+                                            selectedRadius = 22.dp,
+                                            pressedRadius = 9.dp,
+                                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier
+                                                .neighborBounce(platformBounce, idx, pressedScale = 1.05f)
+                                                .testTag("empty_platform_${platform.name.lowercase()}")
+                                        ) { tint ->
+                                            Text(
+                                                text = platform.label,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                ),
+                                                color = tint
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -594,8 +596,8 @@ fun EmptyStudioWorkspace(
                 }
             } else {
                 itemsIndexed(
-                    items = DEFAULT_STARTER_CARDS,
-                    key = { idx, card -> "${idx}_${card.title}" }
+                    items = starterCards,
+                    key = { idx, card -> "${idx}_${card.kindHint}" }
                 ) { index, card ->
                     PixelPlayStarterPillRow(
                         card = card,
@@ -613,29 +615,77 @@ fun EmptyStudioWorkspace(
 
 @Composable
 private fun PixelPlayHeroFloatingCluster(
+    previewLabel: String,
     onClickStarterIndex: (Int) -> Unit,
     onOpenPreview: () -> Unit
 ) {
     val clusterBounce = rememberNeighborBounceState()
-    val auroraBrush = rememberGeminiAuroraBrush(active = true, alpha = 0.85f)
-    val scallopTransition = rememberInfiniteTransition(label = "scallopSpin")
-    val continuousSpin by scallopTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
+    val auroraBrush = rememberGeminiAuroraBrush(active = false, alpha = 0.72f)
+    val density = LocalDensity.current.density
+
+    // Single shared infinite transition rendered strictly in draw phase (graphicsLayer) for 60/120fps smoothness
+    val clusterTransition = rememberInfiniteTransition(label = "heroCluster")
+    val driftState = clusterTransition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 4400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "scallopSpinDeg"
+        label = "clusterDrift"
+    )
+    val pulseState = clusterTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4_200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "haloPulse"
     )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(228.dp),
+            .height(236.dp),
         contentAlignment = Alignment.Center
     ) {
-        // 1. Center large tilted stadium pill (-34° angle) — Live Preview
+        // Calm, subtle M3 Expressive tonal halos behind the interactive preview cards
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(196.dp)
+                .graphicsLayer {
+                    scaleX = pulseState.value
+                    scaleY = pulseState.value
+                }
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.14f))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(x = 58.dp, y = 14.dp)
+                .size(46.dp)
+                .graphicsLayer {
+                    translationY = driftState.value * 4f * density
+                }
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.24f))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .offset(x = (-62).dp, y = (-14).dp)
+                .size(40.dp)
+                .graphicsLayer {
+                    translationY = -driftState.value * 3.5f * density
+                }
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.26f))
+        )
+
+        // 1. Center large tilted stadium pill (-32° angle) — Live Preview
         Surface(
             onClick = onOpenPreview,
             shape = CircleShape,
@@ -645,9 +695,12 @@ private fun PixelPlayHeroFloatingCluster(
             modifier = Modifier
                 .width(114.dp)
                 .height(164.dp)
-                .floatingDrift(amplitudeDp = 5f, durationMs = 4200, rotationAmplitudeDeg = 1.8f)
-                .graphicsLayer { rotationZ = -32f }
-                .neighborBounce(clusterBounce, 2)
+                .graphicsLayer {
+                    val p = driftState.value
+                    translationY = p * 4.5f * density
+                    rotationZ = -32f + p * 1.5f
+                }
+                .neighborBounce(clusterBounce, 2, pressedScale = 1.07f)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Image(
@@ -683,28 +736,35 @@ private fun PixelPlayHeroFloatingCluster(
                         modifier = Modifier.size(30.dp)
                     )
                     Text(
-                        text = "Превью",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        text = previewLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White
                     )
                 }
             }
         }
 
-        // 2. Top-left small floating circle — Google Search
+        // 2. Top-left floating Clover — Google Search
         Surface(
             onClick = { onClickStarterIndex(0) },
-            shape = CircleShape,
+            shape = ExpressiveShapes.Clover,
             color = ExpressiveTealBadge,
             shadowElevation = 4.dp,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .offset(x = 12.dp, y = 12.dp)
-                .size(56.dp)
-                .floatingDrift(amplitudeDp = 6f, durationMs = 3500, phaseReverse = true, rotationAmplitudeDeg = 4f)
-                .neighborBounce(clusterBounce, 0)
+                .size(58.dp)
+                .graphicsLayer {
+                    val p = -driftState.value
+                    translationY = p * 5f * density
+                    rotationZ = p * 5f
+                }
+                .neighborBounce(clusterBounce, 0, pressedScale = 1.08f)
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.graphicsLayer { rotationZ = driftState.value * 5f }
+            ) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = "Быстрый поиск Google",
@@ -714,18 +774,21 @@ private fun PixelPlayHeroFloatingCluster(
             }
         }
 
-        // 3. Middle-right vivid Coral circle — Nano Banana Photo AI
+        // 3. Middle-right vivid Coral WavyCircle — Nano Banana Photo AI
         Surface(
             onClick = { onClickStarterIndex(3) },
-            shape = CircleShape,
+            shape = ExpressiveShapes.WavyCircle,
             color = ExpressiveCoralBadge,
             shadowElevation = 5.dp,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .offset(x = (-10).dp, y = (-8).dp)
-                .size(62.dp)
-                .floatingDrift(amplitudeDp = 7f, durationMs = 3900, rotationAmplitudeDeg = 5f)
-                .neighborBounce(clusterBounce, 3)
+                .size(64.dp)
+                .graphicsLayer {
+                    val p = driftState.value
+                    translationY = p * 5f * density
+                }
+                .neighborBounce(clusterBounce, 3, pressedScale = 1.08f)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -737,10 +800,10 @@ private fun PixelPlayHeroFloatingCluster(
             }
         }
 
-        // 4. Bottom-left tilted rounded square — Code & Live HTML
+        // 4. Bottom-left tilted Squircle — Code & Live HTML
         Surface(
             onClick = { onClickStarterIndex(1) },
-            shape = RoundedCornerShape(20.dp),
+            shape = ExpressiveShapes.Squircle,
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
             border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 4.dp,
@@ -748,13 +811,16 @@ private fun PixelPlayHeroFloatingCluster(
                 .align(Alignment.BottomStart)
                 .offset(x = 18.dp, y = (-8).dp)
                 .size(72.dp)
-                .floatingDrift(amplitudeDp = 4.5f, durationMs = 4400, phaseReverse = true, rotationAmplitudeDeg = 2f)
-                .graphicsLayer { rotationZ = -13f }
-                .neighborBounce(clusterBounce, 1)
+                .graphicsLayer {
+                    val p = -driftState.value
+                    translationY = p * 4f * density
+                    rotationZ = -13f + p * 2.5f
+                }
+                .neighborBounce(clusterBounce, 1, pressedScale = 1.08f)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.graphicsLayer { rotationZ = 13f }
+                modifier = Modifier.graphicsLayer { rotationZ = 13f - (-driftState.value * 2.5f) }
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Code,
@@ -775,14 +841,15 @@ private fun PixelPlayHeroFloatingCluster(
                 .align(Alignment.BottomEnd)
                 .offset(x = (-18).dp, y = (-4).dp)
                 .size(84.dp)
-                .floatingDrift(amplitudeDp = 5f, durationMs = 4600, rotationAmplitudeDeg = 0f)
-                .graphicsLayer { rotationZ = continuousSpin }
-                .neighborBounce(clusterBounce, 4)
+                .graphicsLayer {
+                    translationY = driftState.value * 4.5f * density
+                    val s = 0.98f + (pulseState.value - 0.96f) * 0.5f
+                    scaleX = s
+                    scaleY = s
+                }
+                .neighborBounce(clusterBounce, 4, pressedScale = 1.08f)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.graphicsLayer { rotationZ = -continuousSpin }
-            ) {
+            Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Outlined.Functions,
                     contentDescription = "Живые функции и калькулятор",
@@ -836,6 +903,14 @@ private fun PixelPlayStarterPillRow(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    val badgeShape = when (index % 5) {
+        0 -> ExpressiveShapes.Clover
+        1 -> ExpressiveShapes.ScallopFlower
+        2 -> ExpressiveShapes.Cookie7
+        3 -> ExpressiveShapes.GemDiamond
+        else -> ExpressiveShapes.SoftHexFlower
+    }
+
     ExpressiveStaggeredReveal(index = index + 4, modifier = modifier) {
         Surface(
             onClick = onClick,
@@ -843,26 +918,26 @@ private fun PixelPlayStarterPillRow(
             shape = CircleShape,
             modifier = Modifier
                 .fillMaxWidth()
-                .neighborBounce(bounceState, index)
+                .neighborBounce(bounceState, index, pressedScale = 1.03f)
         ) {
             Row(
                 modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = badgeContainer,
-                    modifier = Modifier.size(40.dp)
+                ExpressiveLivingShapeBadge(
+                    shape = badgeShape,
+                    containerColor = badgeContainer,
+                    size = 42.dp,
+                    animateRotation = true,
+                    rotationDegreesAmplitude = 6f
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = badgeTint,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = badgeTint,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
                 Column(
                     modifier = Modifier.weight(1f),
@@ -870,7 +945,7 @@ private fun PixelPlayStarterPillRow(
                 ) {
                     Text(
                         text = card.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -959,12 +1034,25 @@ fun MessageFeed(
         }
     }
 
-    LaunchedEffect(messages.size, streamingText, generationState, compareState?.left?.text, compareState?.right?.text) {
-        val totalItems = messages.size + (if (compareState != null) 1 else 0)
+    LaunchedEffect(messages.size, compareState != null, generationState is GenerationUiState.Error) {
+        val totalItems = messages.size + (if (compareState != null) 1 else 0) +
+            (if (generationState is GenerationUiState.Error) 1 else 0)
         if (totalItems > 0) {
             listState.animateScrollToItem((totalItems - 1).coerceAtLeast(0))
         }
     }
+
+    LaunchedEffect(streamingText, compareState?.left?.text, compareState?.right?.text) {
+        if (!showScrollToBottom && (isBusy || compareState != null)) {
+            delay(110L)
+            val totalItems = listState.layoutInfo.totalItemsCount
+            if (totalItems > 0) {
+                listState.scrollToItem(totalItems - 1)
+            }
+        }
+    }
+
+    val strings = LocalStudioStrings.current
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -1022,23 +1110,29 @@ fun MessageFeed(
                             )
                             if (isLastModel && !isBusy && compareState == null && msg.text.isNotBlank()) {
                                 val followUpBounce = rememberNeighborBounceState()
+                                val localizedFollowUps = remember(strings.langCode) {
+                                    strings.localizedFollowUps.mapNotNull { (id, label) ->
+                                        QUICK_FOLLOW_UP_ACTIONS.firstOrNull { it.id == id }?.copy(label = label)
+                                    }.ifEmpty { QUICK_FOLLOW_UP_ACTIONS }
+                                }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    QUICK_FOLLOW_UP_ACTIONS.forEachIndexed { idx, action ->
+                                    localizedFollowUps.forEachIndexed { idx, action ->
                                         Surface(
                                             onClick = { onQuickFollowUp(action) },
                                             shape = CircleShape,
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                             modifier = Modifier
-                                                .neighborBounce(followUpBounce, idx)
+                                                .minimumInteractiveComponentSize()
+                                                .neighborBounce(followUpBounce, idx, pressedScale = 1.06f)
                                                 .testTag("follow_up_${action.id}")
                                         ) {
                                             Text(
                                                 text = action.label,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
                                             )
@@ -1092,7 +1186,9 @@ fun MessageFeed(
                                             strokeWidth = 2.dp
                                         )
                                         Text(
-                                            text = "${StudioModelOption.shortLabelForAny(generationState.modelId)} формирует ответ…",
+                                            text = strings.modelThinkingText(
+                                                StudioModelOption.shortLabelForAny(generationState.modelId)
+                                            ),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -1155,9 +1251,9 @@ fun MessageFeed(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                                     ) {
                                         TextButton(onClick = onDismissError) {
-                                            Text("Скрыть")
+                                            Text(strings.dismiss)
                                         }
-                                        Button(
+                                        ExpressiveMorphButton(
                                             onClick = onRetryError,
                                             modifier = Modifier.testTag("retry_error_button")
                                         ) {
@@ -1167,7 +1263,7 @@ fun MessageFeed(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Повторить")
+                                            Text(strings.retry)
                                         }
                                     }
                                 }
@@ -1187,7 +1283,7 @@ fun MessageFeed(
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
         ) {
-            SmallFloatingActionButton(
+            ExpressiveMorphIconButton(
                 onClick = {
                     scope.launch {
                         val totalItems = messages.size + (if (compareState != null) 1 else 0)
@@ -1195,15 +1291,18 @@ fun MessageFeed(
                         listState.animateScrollToItem(lastIdx)
                     }
                 },
+                visualSize = 44.dp,
+                restingRadius = 16.dp,
+                selectedRadius = 22.dp,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .expressivePress()
-                    .testTag("scroll_to_bottom_fab")
-            ) {
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                modifier = Modifier.testTag("scroll_to_bottom_fab")
+            ) { tint ->
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "Прокрутить вниз"
+                    contentDescription = "Прокрутить вниз",
+                    tint = tint
                 )
             }
         }
@@ -1383,14 +1482,14 @@ private fun CompareCandidatePane(
                 StudioMarkdownContent(markdown = candidate.text)
             } else if (candidate.isLoading) {
                 Text(
-                    text = "Генерация ответа…",
+                    text = LocalStudioStrings.current.compareCandidateWaiting,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             if (!candidate.isLoading && candidate.text.isNotBlank()) {
-                Button(
+                ExpressiveMorphButton(
                     onClick = onChoose,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1402,7 +1501,7 @@ private fun CompareCandidatePane(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Выбрать этот ответ")
+                    Text(LocalStudioStrings.current.compareChooseAnswer)
                 }
             }
         }
@@ -1411,6 +1510,7 @@ private fun CompareCandidatePane(
 
 @Composable
 private fun ImageGeneratingCard(modelName: String) {
+    val strings = LocalStudioStrings.current
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1432,7 +1532,7 @@ private fun ImageGeneratingCard(modelName: String) {
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "$modelName создает изображение…",
+                    text = strings.imageGeneratingTitle(modelName),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -1443,7 +1543,7 @@ private fun ImageGeneratingCard(modelName: String) {
                     .clip(RoundedCornerShape(4.dp))
             )
             Text(
-                text = "Обычно рендеринг занимает 5–15 секунд",
+                text = strings.imageGeneratingSubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1502,8 +1602,9 @@ private fun UserMessageBubble(
             )
         }
         if (showActions) {
+            val userMsgBounce = rememberNeighborBounceState()
             Row(
-                horizontalArrangement = Arrangement.spacedBy((-4).dp),
+                horizontalArrangement = Arrangement.spacedBy((-2).dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -1513,19 +1614,32 @@ private fun UserMessageBubble(
                     },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .neighborBounce(userMsgBounce, 0)
+                        .expressivePress(pressedScale = 0.86f)
                         .testTag("copy_user_msg_button")
                 ) {
-                    Icon(
-                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        contentDescription = "Копировать запрос",
-                        tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    AnimatedContent(
+                        targetState = copied,
+                        transitionSpec = {
+                            (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
+                                .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
+                        },
+                        label = "userCopyMorph"
+                    ) { isCopied ->
+                        Icon(
+                            imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = "Копировать запрос",
+                            tint = if (isCopied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onEdit,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .neighborBounce(userMsgBounce, 1)
+                        .expressivePress(pressedScale = 0.86f)
                         .testTag("edit_user_msg_button")
                 ) {
                     Icon(
@@ -1539,6 +1653,8 @@ private fun UserMessageBubble(
                     onClick = onDelete,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .neighborBounce(userMsgBounce, 2)
+                        .expressivePress(pressedScale = 0.86f)
                         .testTag("delete_user_msg_button")
                 ) {
                     Icon(
@@ -1553,6 +1669,12 @@ private fun UserMessageBubble(
     }
 }
 
+private sealed interface CachedImageLoadState {
+    data object Loading : CachedImageLoadState
+    data class Loaded(val bitmap: Bitmap, val file: File) : CachedImageLoadState
+    data object Missing : CachedImageLoadState
+}
+
 @Composable
 private fun CachedImageThumbnailCard(
     meta: AttachmentMeta,
@@ -1560,65 +1682,82 @@ private fun CachedImageThumbnailCard(
     onOpenImage: (FullscreenImagePayload) -> Unit
 ) {
     val context = LocalContext.current
-    val cachedPair by produceState<Pair<Bitmap, File>?>(
-        initialValue = null,
+    val loadState by produceState<CachedImageLoadState>(
+        initialValue = CachedImageLoadState.Loading,
         key1 = meta.name,
         key2 = meta.sizeBytes
     ) {
-        val file = LocalMediaCache.resolveCachedImageFile(context, meta)
-        if (file != null) {
-            val bmp = LocalMediaCache.loadBitmapFromFile(file)
-            if (bmp != null) {
-                value = bmp to file
+        value = withContext(Dispatchers.IO) {
+            val file = LocalMediaCache.resolveCachedImageFile(context, meta)
+            if (file != null) {
+                val bmp = LocalMediaCache.loadThumbnailFromFile(file, maxDimension = 512)
+                if (bmp != null) {
+                    CachedImageLoadState.Loaded(bmp, file)
+                } else {
+                    CachedImageLoadState.Missing
+                }
+            } else {
+                CachedImageLoadState.Missing
             }
         }
     }
 
-    val payload = cachedPair
-    if (payload != null) {
-        val (bitmap, file) = payload
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = (if (compactSize != null) {
-                Modifier.size(compactSize)
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .height(260.dp)
-            })
-                .clip(MaterialTheme.shapes.medium)
-                .clickable {
-                    onOpenImage(FullscreenImagePayload(bitmap, file, meta.name))
-                }
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = meta.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ZoomOutMap,
-                        contentDescription = "Открыть на весь экран",
-                        tint = Color.White,
-                        modifier = Modifier
-                            .padding(4.dp)
-                            .size(16.dp)
+    val boxModifier = if (compactSize != null) {
+        Modifier.size(compactSize)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .height(260.dp)
+    }
+
+    when (val state = loadState) {
+        CachedImageLoadState.Loading -> {
+            Box(
+                modifier = boxModifier
+                    .clip(MaterialTheme.shapes.medium)
+                    .studioShimmer()
+            )
+        }
+        is CachedImageLoadState.Loaded -> {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = boxModifier
+                    .clip(MaterialTheme.shapes.medium)
+                    .expressivePress()
+                    .clickable {
+                        onOpenImage(FullscreenImagePayload(state.bitmap, state.file, meta.name))
+                    }
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Image(
+                        bitmap = state.bitmap.asImageBitmap(),
+                        contentDescription = meta.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Black.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ZoomOutMap,
+                            contentDescription = meta.name,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .size(16.dp)
+                        )
+                    }
                 }
             }
         }
-    } else {
-        AttachmentMetaChip(meta = meta)
+        CachedImageLoadState.Missing -> {
+            AttachmentMetaChip(meta = meta)
+        }
     }
 }
 
@@ -1666,6 +1805,7 @@ private fun ThoughtsAccordion(
     thoughtsText: String,
     initiallyExpanded: Boolean
 ) {
+    val strings = LocalStudioStrings.current
     var expanded by remember(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -1676,14 +1816,13 @@ private fun ThoughtsAccordion(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clickable { expanded = !expanded }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1700,18 +1839,18 @@ private fun ThoughtsAccordion(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Ход мыслей (Thinking)",
+                        text = strings.thoughtsTitle,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Свернуть мысли" else "Развернуть мысли",
+                    contentDescription = strings.thoughtsTitle,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(18.dp)
-                        .rotate(chevronRotation)
+                        .graphicsLayer { rotationZ = chevronRotation }
                 )
             }
             AnimatedVisibility(
@@ -1737,6 +1876,7 @@ private fun ThoughtsAccordion(
 
 @Composable
 private fun ToolCallsAccordion(toolCalls: List<ToolCallTrace>) {
+    val strings = LocalStudioStrings.current
     var expanded by remember { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -1747,14 +1887,13 @@ private fun ToolCallsAccordion(toolCalls: List<ToolCallTrace>) {
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clickable { expanded = !expanded }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1771,18 +1910,18 @@ private fun ToolCallsAccordion(toolCalls: List<ToolCallTrace>) {
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Вызвано функций: ${toolCalls.size}",
+                        text = strings.toolCallsTitle(toolCalls.size),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.tertiary
                     )
                 }
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Свернуть функции" else "Развернуть функции",
+                    contentDescription = strings.toolCallsTitle(toolCalls.size),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(18.dp)
-                        .rotate(chevronRotation)
+                        .graphicsLayer { rotationZ = chevronRotation }
                 )
             }
             AnimatedVisibility(
@@ -1850,7 +1989,7 @@ private fun ModelMessageCard(
         }
     }
 
-    val streamingAurora = if (isStreaming) rememberGeminiAuroraBrush(active = true, alpha = 0.9f) else null
+    val streamingAurora = if (isStreaming) rememberGeminiAuroraBrush(active = false, alpha = 0.85f) else null
     val cardBorder = if (streamingAurora != null) {
         BorderStroke(1.5.dp, streamingAurora)
     } else {
@@ -1861,9 +2000,7 @@ private fun ModelMessageCard(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = cardBorder,
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(if (compactDensity) 12.dp else 16.dp),
@@ -1880,25 +2017,35 @@ private fun ModelMessageCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     val isImageModel = StudioImageModelOption.entries.any { it.modelId == modelId }
-                    if (isImageModel) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoFixHigh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_studio_symbol),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    ExpressiveLivingShapeBadge(
+                        shape = if (isImageModel) ExpressiveShapes.WavyCircle else ExpressiveShapes.Starburst,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        size = 26.dp,
+                        animateRotation = isStreaming,
+                        continuousSpin = isStreaming
+                    ) {
+                        if (isImageModel) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoFixHigh,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_studio_symbol),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                     Text(
                         text = StudioModelOption.shortLabelForAny(modelId),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (isStreaming) {
                         Row(
@@ -1912,8 +2059,9 @@ private fun ModelMessageCard(
                             )
                             Text(
                                 text = "поток",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.tertiary,
+                                maxLines = 1
                             )
                         }
                     } else if (isSpeaking) {
@@ -1928,8 +2076,9 @@ private fun ModelMessageCard(
                             )
                             Text(
                                 text = "озвучка",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1
                             )
                         }
                     } else if (telemetry != null && (telemetry.durationMs > 0L || telemetry.tokenUsage != null)) {
@@ -1944,158 +2093,17 @@ private fun ModelMessageCard(
                         }
                         if (metricsLabel.isNotEmpty()) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Text(
                                     text = metricsLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                 )
-                            }
-                        }
-                    }
-                }
-                if (!isStreaming) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy((-4).dp)
-                    ) {
-                        IconButton(
-                            onClick = onToggleSpeak,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .neighborBounce(actionBounce, 0)
-                                .testTag("tts_button_$messageId")
-                        ) {
-                            Icon(
-                                imageVector = if (isSpeaking) {
-                                    Icons.Outlined.Stop
-                                } else {
-                                    Icons.AutoMirrored.Outlined.VolumeUp
-                                },
-                                contentDescription = if (isSpeaking) "Остановить озвучку" else "Озвучить ответ",
-                                tint = if (isSpeaking) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(text))
-                                copied = true
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .neighborBounce(actionBounce, 1)
-                                .testTag("copy_model_msg_button_$messageId")
-                        ) {
-                            Icon(
-                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                contentDescription = "Копировать ответ",
-                                tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        if (showActions) {
-                            IconButton(
-                                onClick = onBookmark,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .neighborBounce(actionBounce, 2)
-                                    .testTag("bookmark_model_msg_button_$messageId")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.BookmarkAdd,
-                                    contentDescription = "Сохранить ответ в закладки",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    runCatching {
-                                        val intent = LocalMediaCache.createTextShareIntent(
-                                            subject = "Ответ AI Studio",
-                                            content = text
-                                        )
-                                        context.startActivity(Intent.createChooser(intent, "Поделиться ответом"))
-                                    }
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .neighborBounce(actionBounce, 3)
-                                    .testTag("share_model_msg_button_$messageId")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Share,
-                                    contentDescription = "Поделиться ответом",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onFork,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .neighborBounce(actionBounce, 4)
-                                    .testTag("fork_model_msg_button_$messageId")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.AltRoute,
-                                    contentDescription = "Ответвить чат с этого места",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onInspect,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .neighborBounce(actionBounce, 5)
-                                    .testTag("inspect_model_msg_button_$messageId")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = "Инспектор ответа и Raw",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (showRegenerate) {
-                            IconButton(
-                                onClick = onRegenerate,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .neighborBounce(actionBounce, 6)
-                                    .testTag("regenerate_model_msg_button_$messageId")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = "Повторить генерацию",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (showActions) {
-                            Surface(
-                                onClick = onOpenActionSheet,
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .neighborBounce(actionBounce, 7)
-                                    .testTag("more_actions_model_msg_button_$messageId")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.MoreVert,
-                                        contentDescription = "Быстрое меню действий",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
                             }
                         }
                     }
@@ -2134,11 +2142,12 @@ private fun ModelMessageCard(
             }
 
             if (telemetry != null && (telemetry.groundingSources.isNotEmpty() || telemetry.webSearchQueries.isNotEmpty() || telemetry.retrievedUrls.isNotEmpty())) {
+                val strings = LocalStudioStrings.current
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (telemetry.webSearchQueries.isNotEmpty()) {
                         Text(
-                            text = "Запросы поиска: ${telemetry.webSearchQueries.joinToString(", ")}",
+                            text = "${strings.searchQueriesLabel}: ${telemetry.webSearchQueries.joinToString(", ")}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2149,26 +2158,34 @@ private fun ModelMessageCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             telemetry.groundingSources.forEach { source ->
-                                AssistChip(
-                                    onClick = {
-                                        runCatching { uriHandler.openUri(source.uri) }
-                                    },
-                                    leadingIcon = {
+                                Surface(
+                                    onClick = { runCatching { uriHandler.openUri(source.uri) } },
+                                    shape = ExpressiveShapes.Pill,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                    modifier = Modifier.expressivePress()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                            contentDescription = null,
+                                            contentDescription = strings.groundingSourcesLabel,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(14.dp)
                                         )
-                                    },
-                                    label = {
                                         Text(
                                             text = source.domain.ifBlank { source.title },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.widthIn(max = 180.dp)
                                         )
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -2178,25 +2195,213 @@ private fun ModelMessageCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             telemetry.retrievedUrls.forEach { url ->
-                                AssistChip(
+                                Surface(
                                     onClick = { runCatching { uriHandler.openUri(url) } },
-                                    leadingIcon = {
+                                    shape = ExpressiveShapes.Pill,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                    modifier = Modifier.expressivePress()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Link,
-                                            contentDescription = null,
+                                            contentDescription = strings.retrievedUrlsLabel,
+                                            tint = MaterialTheme.colorScheme.tertiary,
                                             modifier = Modifier.size(14.dp)
                                         )
-                                    },
-                                    label = {
                                         Text(
                                             text = url.removePrefix("https://").removePrefix("http://"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.widthIn(max = 200.dp)
                                         )
                                     }
-                                )
+                                }
                             }
+                        }
+                    }
+                }
+            }
+            if (!isStreaming) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = onToggleSpeak,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .neighborBounce(actionBounce, 0)
+                            .expressivePress(pressedScale = 0.86f)
+                            .testTag("tts_button_$messageId")
+                    ) {
+                        AnimatedContent(
+                            targetState = isSpeaking,
+                            transitionSpec = {
+                                (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
+                                    .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
+                            },
+                            label = "ttsIconMorph"
+                        ) { speaking ->
+                            Icon(
+                                imageVector = if (speaking) {
+                                    Icons.Outlined.Stop
+                                } else {
+                                    Icons.AutoMirrored.Outlined.VolumeUp
+                                },
+                                contentDescription = if (speaking) "Остановить озвучку" else "Озвучить ответ",
+                                tint = if (speaking) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(text))
+                            copied = true
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .neighborBounce(actionBounce, 1)
+                            .expressivePress(pressedScale = 0.86f)
+                            .testTag("copy_model_msg_button_$messageId")
+                    ) {
+                        AnimatedContent(
+                            targetState = copied,
+                            transitionSpec = {
+                                (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
+                                    .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
+                            },
+                            label = "copyModelMorph"
+                        ) { isCopied ->
+                            Icon(
+                                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = "Копировать ответ",
+                                tint = if (isCopied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (showActions) {
+                        IconButton(
+                            onClick = onBookmark,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(actionBounce, 2)
+                                .expressivePress(pressedScale = 0.86f)
+                                .testTag("bookmark_model_msg_button_$messageId")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BookmarkAdd,
+                                contentDescription = "Сохранить ответ в закладки",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                runCatching {
+                                    val intent = LocalMediaCache.createTextShareIntent(
+                                        subject = "Ответ AI Studio",
+                                        content = text
+                                    )
+                                    context.startActivity(Intent.createChooser(intent, "Поделиться ответом"))
+                                }.onFailure { err ->
+                                    Log.w("ModelMessageCard", "Failed to share model message", err)
+                                    Toast.makeText(context, "Не удалось открыть меню отправки", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(actionBounce, 3)
+                                .expressivePress(pressedScale = 0.86f)
+                                .testTag("share_model_msg_button_$messageId")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = "Поделиться ответом",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onFork,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(actionBounce, 4)
+                                .expressivePress(pressedScale = 0.86f)
+                                .testTag("fork_model_msg_button_$messageId")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.AltRoute,
+                                contentDescription = "Ответвить чат с этого места",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onInspect,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(actionBounce, 5)
+                                .expressivePress(pressedScale = 0.86f)
+                                .testTag("inspect_model_msg_button_$messageId")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "Инспектор ответа и Raw",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (showRegenerate) {
+                        IconButton(
+                            onClick = onRegenerate,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(actionBounce, 6)
+                                .expressivePress(pressedScale = 0.86f)
+                                .testTag("regenerate_model_msg_button_$messageId")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Повторить генерацию",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (showActions) {
+                        ExpressiveMorphIconButton(
+                            onClick = onOpenActionSheet,
+                            visualSize = 34.dp,
+                            restingRadius = 17.dp,
+                            selectedRadius = 11.dp,
+                            modifier = Modifier
+                                .neighborBounce(actionBounce, 7)
+                                .testTag("more_actions_model_msg_button_$messageId")
+                        ) { tint ->
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = "Быстрое меню действий",
+                                tint = tint,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
                 }

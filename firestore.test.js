@@ -133,6 +133,20 @@ test("Owner can create, list, partially update, and delete sessions and messages
   );
 
   await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sessions").doc("sess_helium").set({
+      userId: ALICE_UID,
+      title: "Gemini Helium Test",
+      modelName: "gemini-helium",
+      systemInstruction: "",
+      temperature: 1.0,
+      thinkingLevel: "LOW",
+      messageCount: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
     sessRef.collection("messages").orderBy("createdAt", "asc").get()
   );
 

@@ -337,6 +337,19 @@ enum class StudioModelOption(
             StudioThinkingLevel.HIGH
         )
     ),
+    GEMINI_HELIUM(
+        modelId = "gemini-helium",
+        displayName = "Gemini Helium",
+        shortBadge = "Helium",
+        description = "Лёгкая и быстрая универсальная модель нового поколения для чата, кода и рассуждений",
+        defaultThinking = StudioThinkingLevel.LOW,
+        supportedThinkingLevels = listOf(
+            StudioThinkingLevel.MINIMAL,
+            StudioThinkingLevel.LOW,
+            StudioThinkingLevel.MEDIUM,
+            StudioThinkingLevel.HIGH
+        )
+    ),
     GEMINI_3_5_FLASH_LITE(
         modelId = "gemini-3.5-flash-lite",
         displayName = "Gemini 3.5 Flash-Lite",
@@ -615,6 +628,27 @@ enum class DictationLanguage(
     }
 }
 
+enum class AppLanguage(
+    val code: String,
+    val nativeLabel: String,
+    val shortBadge: String,
+    val bcp47Tag: String?
+) {
+    SYSTEM("system", "Auto", "AUTO", null),
+    RU("ru", "Русский", "RU", "ru-RU"),
+    EN("en", "English", "EN", "en-US"),
+    UK("uk", "Українська", "UK", "uk-UA"),
+    DE("de", "Deutsch", "DE", "de-DE"),
+    ES("es", "Español", "ES", "es-ES");
+
+    companion object {
+        fun fromName(raw: String?): AppLanguage =
+            entries.firstOrNull {
+                it.name.equals(raw, ignoreCase = true) || it.code.equals(raw, ignoreCase = true)
+            } ?: SYSTEM
+    }
+}
+
 data class SparkModelQuotaSpec(
     val modelId: String,
     val displayName: String,
@@ -625,6 +659,7 @@ data class SparkModelQuotaSpec(
     companion object {
         val ALL_SPECS = listOf(
             SparkModelQuotaSpec("gemini-4-hydrogen", "Gemini 4 Hydrogen", rpmLimit = 10, rpdLimit = 500, tpmLimit = 250_000),
+            SparkModelQuotaSpec("gemini-helium", "Gemini Helium", rpmLimit = 10, rpdLimit = 500, tpmLimit = 250_000),
             SparkModelQuotaSpec("gemini-3.8-flash", "Gemini 3.8 Flash", rpmLimit = 15, rpdLimit = 1_500, tpmLimit = 1_000_000),
             SparkModelQuotaSpec("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", rpmLimit = 30, rpdLimit = 1_500, tpmLimit = 1_000_000),
             SparkModelQuotaSpec("gemini-nano-banana-2.1", "Nano Banana 2.1", rpmLimit = 5, rpdLimit = 100, tpmLimit = 128_000)

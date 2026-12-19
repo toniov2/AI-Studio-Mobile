@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -58,11 +59,15 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.GeminiStudioRepository
 import com.example.data.StudioCloudRepository
+import com.example.data.StudioUserPreferences
 import com.example.data.ThemePreferencesRepository
+import com.example.model.AppLanguage
 import com.example.security.configureAppCheck
 import com.example.ui.AuthScreen
 import com.example.ui.StudioViewModel
 import com.example.ui.StudioWorkspaceScreen
+import com.example.ui.i18n.LocalStudioStrings
+import com.example.ui.i18n.studioStringsFor
 import com.example.ui.theme.AIStudioTheme
 import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.ThemeMode
@@ -89,20 +94,27 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
             val themeRepo = remember(context) { ThemePreferencesRepository(context.applicationContext) }
-            val themeMode by themeRepo.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-            val dynamicColorsEnabled by themeRepo.dynamicColorsEnabled.collectAsStateWithLifecycle(initialValue = true)
+            val userPrefs by themeRepo.userPreferences.collectAsStateWithLifecycle(initialValue = StudioUserPreferences())
+            val strings = remember(userPrefs.appLanguage) { studioStringsFor(userPrefs.appLanguage) }
 
-            AIStudioTheme(
-                themeMode = themeMode,
-                dynamicColor = dynamicColorsEnabled
-            ) {
-                AppContent(
-                    themeRepo = themeRepo,
-                    themeMode = themeMode,
-                    onChangeThemeMode = { mode ->
-                        scope.launch { themeRepo.setThemeMode(mode) }
-                    }
-                )
+            CompositionLocalProvider(LocalStudioStrings provides strings) {
+                AIStudioTheme(
+                    themeMode = userPrefs.themeMode,
+                    dynamicColor = userPrefs.dynamicColorsEnabled
+                ) {
+                    AppContent(
+                        themeRepo = themeRepo,
+                        themeMode = userPrefs.themeMode,
+                        appLanguage = userPrefs.appLanguage,
+                        blurEnabled = userPrefs.ambientBlurEnabled,
+                        onSelectLanguage = { lang ->
+                            scope.launch { themeRepo.setAppLanguage(lang) }
+                        },
+                        onChangeThemeMode = { mode ->
+                            scope.launch { themeRepo.setThemeMode(mode) }
+                        }
+                    )
+                }
             }
         }
     }
@@ -112,6 +124,9 @@ class MainActivity : ComponentActivity() {
 fun AppContent(
     themeRepo: ThemePreferencesRepository,
     themeMode: ThemeMode,
+    appLanguage: AppLanguage,
+    blurEnabled: Boolean,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onChangeThemeMode: (ThemeMode) -> Unit
 ) {
     val context = LocalContext.current
@@ -132,8 +147,8 @@ fun AppContent(
     }
 
     val auth = remember { Firebase.auth }
-    var currentUser by remember(auth) { androidx.compose.runtime.mutableStateOf(auth.currentUser) }
-    androidx.compose.runtime.DisposableEffect(auth) {
+    var currentUser by remember(auth) { mutableStateOf(auth.currentUser) }
+    DisposableEffect(auth) {
         val listener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { firebaseAuth ->
             currentUser = firebaseAuth.currentUser
         }
@@ -144,16 +159,16 @@ fun AppContent(
 
     AnimatedContent(
         targetState = user?.uid,
-        transitionSpec = {
-            (fadeIn() + scaleIn(
-                initialScale = 0.96f,
-                animationSpec = StudioMotion.expressiveSpatialSpring()
-            )) togetherWith (fadeOut() + scaleOut(targetScale = 1.02f))
-        },
+        transitionSpec = { StudioMotion.screenTransition },
         label = "authToWorkspaceTransition"
     ) { uid ->
         if (uid == null || user == null) {
-            AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
+            AuthScreen(
+                appLanguage = appLanguage,
+                blurEnabled = blurEnabled,
+                onSelectLanguage = onSelectLanguage,
+                onAuthSuccess = { currentUser = auth.currentUser }
+            )
         } else {
             key(uid) {
                 val studioViewModel: StudioViewModel = viewModel(

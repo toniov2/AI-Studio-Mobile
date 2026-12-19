@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Close
@@ -52,7 +56,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
@@ -72,18 +76,15 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.ViewCompact
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -108,7 +109,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,6 +117,7 @@ import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.StudioUserPreferences
+import com.example.model.AppLanguage
 import com.example.model.ChatMessage
 import com.example.model.ChatSession
 import com.example.model.DictationLanguage
@@ -134,11 +135,17 @@ import com.example.model.StudioThinkingLevel
 import com.example.model.StudioUsageStats
 import com.example.security.AppCheckProviderMode
 import com.example.security.collectAppCheckDiagnostics
+import com.example.ui.i18n.LocalStudioStrings
 import com.example.ui.theme.ExpressiveAmberBadge
+import com.example.ui.theme.ExpressiveBetaBadge
 import com.example.ui.theme.ExpressiveCoralBadge
+import com.example.ui.theme.ExpressiveDialogSurface
+import com.example.ui.theme.ExpressiveFrostedSectionCard
 import com.example.ui.theme.ExpressiveGreenBadge
 import com.example.ui.theme.ExpressiveLavenderContainer
 import com.example.ui.theme.ExpressiveLivingShapeBadge
+import com.example.ui.theme.ExpressiveMorphButton
+import com.example.ui.theme.ExpressiveMorphIconButton
 import com.example.ui.theme.ExpressiveOnAmberBadge
 import com.example.ui.theme.ExpressiveOnCoralBadge
 import com.example.ui.theme.ExpressiveOnGreenBadge
@@ -150,7 +157,9 @@ import com.example.ui.theme.ExpressivePlumContainer
 import com.example.ui.theme.ExpressiveSapphireBadge
 import com.example.ui.theme.ExpressiveShapes
 import com.example.ui.theme.ExpressiveTealBadge
+import com.example.ui.theme.FrostedSurfaceStyle
 import com.example.ui.theme.PixelPlaySegmentedPillSwitch
+import com.example.ui.theme.StudioFrostedChromeBackdrop
 import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.expressivePress
@@ -304,6 +313,7 @@ fun RunSettingsPanelContent(
     onCloseInspector: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalStudioStrings.current
     val runModeBounce = rememberNeighborBounceState()
     val themeBounce = rememberNeighborBounceState()
 
@@ -321,37 +331,74 @@ fun RunSettingsPanelContent(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Tune,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stringResource(R.string.run_settings),
-                    style = if (isDockedInspector) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = onSaveAsPresetClick,
-                    modifier = Modifier.testTag("save_preset_button")
+                ExpressiveLivingShapeBadge(
+                    shape = ExpressiveShapes.ScallopFlower,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    size = 38.dp,
+                    continuousSpin = true
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.BookmarkAdd,
+                        imageVector = Icons.Outlined.Tune,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(19.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isDockedInspector) "Пресет" else stringResource(R.string.save_preset))
+                }
+                Text(
+                    text = strings.runSettings,
+                    style = (if (isDockedInspector) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+                        .copy(fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    onClick = onSaveAsPresetClick,
+                    shape = ExpressiveShapes.Pill,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                    modifier = Modifier
+                        .expressivePress()
+                        .testTag("save_preset_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.BookmarkAdd,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isDockedInspector) strings.presetsTab else strings.settingsSavePresetBtn,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
                 }
                 if (isDockedInspector) {
-                    IconButton(onClick = onCloseInspector, modifier = Modifier.size(36.dp)) {
+                    ExpressiveMorphIconButton(
+                        onClick = onCloseInspector,
+                        visualSize = 38.dp,
+                        restingRadius = 13.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) { tint ->
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Скрыть панель настроек"
+                            contentDescription = strings.close,
+                            tint = tint,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -361,7 +408,7 @@ fun RunSettingsPanelContent(
         // Run Mode
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Режим генерации",
+                text = strings.settingsTabParams,
                 style = MaterialTheme.typography.titleSmall
             )
             FlowRow(
@@ -369,10 +416,10 @@ fun RunSettingsPanelContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StudioRunMode.entries.forEachIndexed { idx, mode ->
-                    FilterChip(
+                    StudioStadiumChip(
                         selected = config.runMode == mode,
+                        label = strings.runModeLabel(mode),
                         onClick = { onSelectRunMode(mode) },
-                        label = { Text(mode.label) },
                         modifier = Modifier.neighborBounce(runModeBounce, idx)
                     )
                 }
@@ -380,7 +427,7 @@ fun RunSettingsPanelContent(
 
             if (config.runMode == StudioRunMode.COMPARE) {
                 Text(
-                    text = "Модель B для сравнения A/B",
+                    text = "${strings.runModeLabel(StudioRunMode.COMPARE)} (Model B)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -389,10 +436,10 @@ fun RunSettingsPanelContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioModelOption.entries.forEach { opt ->
-                        FilterChip(
+                        StudioStadiumChip(
                             selected = config.compareModel == opt,
-                            onClick = { onSelectCompareModel(opt) },
-                            label = { Text(opt.shortBadge) }
+                            label = opt.shortBadge,
+                            onClick = { onSelectCompareModel(opt) }
                         )
                     }
                 }
@@ -400,7 +447,7 @@ fun RunSettingsPanelContent(
 
             if (config.runMode == StudioRunMode.APP_BUILDER) {
                 Text(
-                    text = "Платформа создаваемого приложения",
+                    text = strings.settingsAppPlatformSection,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -409,38 +456,39 @@ fun RunSettingsPanelContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioAppPlatform.entries.forEach { platform ->
-                        FilterChip(
+                        StudioStadiumChip(
                             selected = config.appPlatform == platform,
-                            onClick = { onSelectAppPlatform(platform) },
-                            label = { Text(platform.label) }
+                            label = platform.label,
+                            onClick = { onSelectAppPlatform(platform) }
                         )
                     }
                 }
                 Text(
-                    text = "${config.appPlatform.description} (${config.appPlatform.stackHint})",
+                    text = "${strings.appPlatformDescription(config.appPlatform)} (${config.appPlatform.stackHint})",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                OutlinedButton(
+                StudioFrostedPillButton(
+                    icon = Icons.Outlined.AutoAwesome,
+                    label = "${strings.appBuilderTemplateBtn} (${config.appPlatform.label})",
                     onClick = {
                         onApplyAppTemplate(config.appPlatform)
                         if (!isDockedInspector) onCloseInspector()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Подставить шаблон промпта (${config.appPlatform.label})")
-                }
+                    }
+                )
             }
 
             if (config.runMode == StudioRunMode.STRUCTURED_JSON) {
-                OutlinedButton(onClick = onOpenSchemaBuilder) {
-                    Text("Настроить JSON-схему (${config.schemaFields.size} пол.)")
-                }
+                StudioFrostedPillButton(
+                    icon = Icons.Outlined.Tune,
+                    label = "${strings.settingsOpenSchemaBtn} (${config.schemaFields.size})",
+                    onClick = onOpenSchemaBuilder
+                )
             }
 
             if (config.runMode == StudioRunMode.IMAGE_GEN) {
                 Text(
-                    text = "Модель генерации изображений",
+                    text = strings.settingsImageSection,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -449,39 +497,34 @@ fun RunSettingsPanelContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioImageModelOption.entries.forEach { imgOpt ->
-                        FilterChip(
+                        StudioStadiumChip(
                             selected = config.imageModel == imgOpt,
-                            onClick = { onSelectImageModel(imgOpt) },
-                            label = { Text(imgOpt.displayName) }
+                            label = imgOpt.displayName,
+                            onClick = { onSelectImageModel(imgOpt) }
                         )
                     }
                 }
-                Text(
-                    text = "Формат и разрешение (1K / 2K / 4K)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StudioAspectRatio.entries.forEach { ratio ->
-                        FilterChip(
+                        StudioStadiumChip(
                             selected = config.aspectRatio == ratio,
-                            onClick = { onSelectAspectRatio(ratio) },
-                            label = { Text(ratio.label) }
+                            label = ratio.label,
+                            onClick = { onSelectAspectRatio(ratio) }
                         )
                     }
                     StudioImageResolution.entries.forEach { res ->
-                        FilterChip(
+                        StudioStadiumChip(
                             selected = config.imageResolution == res,
-                            onClick = { onSelectImageResolution(res) },
-                            label = { Text(res.label) }
+                            label = res.label,
+                            onClick = { onSelectImageResolution(res) }
                         )
                     }
                 }
                 Text(
-                    text = "Художественный стиль",
+                    text = strings.settingsImageStyleLabel,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -490,18 +533,17 @@ fun RunSettingsPanelContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     StudioImageStylePreset.entries.forEach { style ->
-                        FilterChip(
+                        StudioStadiumChip(
                             selected = config.imageStylePreset == style,
-                            onClick = { onSelectImageStyle(style) },
-                            label = { Text(style.label) }
+                            label = strings.imageStyleLabel(style),
+                            onClick = { onSelectImageStyle(style) }
                         )
                     }
                 }
                 OutlinedTextField(
                     value = config.imageNegativeHint,
                     onValueChange = onChangeImageNegativeHint,
-                    label = { Text("Исключить из кадра (Negative prompt)") },
-                    placeholder = { Text("Например: без текста, водяных знаков, размытия") },
+                    label = { Text(strings.settingsImageNegativeLabel) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
@@ -514,65 +556,50 @@ fun RunSettingsPanelContent(
         // Google AI Studio Tools
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Инструменты (Tools)",
+                text = strings.settingsToolsSection,
                 style = MaterialTheme.typography.titleSmall
             )
             val toolsSupported = config.runMode == StudioRunMode.CHAT ||
                 config.runMode == StudioRunMode.COMPARE ||
                 config.runMode == StudioRunMode.APP_BUILDER
-            if (!toolsSupported) {
-                Text(
-                    text = "Инструменты активны в режимах «Чат», «Приложения» и «Сравнить A/B».",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             ToolToggleRow(
                 icon = Icons.Outlined.Search,
-                title = "Google Поиск (Grounding)",
-                subtitle = "Актуальные факты из сети и кликабельные источники",
+                title = strings.toolSearchLabel,
+                subtitle = strings.authFeature1Body,
                 checked = config.enableGoogleSearch,
                 enabled = toolsSupported,
                 onCheckedChange = onToggleGoogleSearch
             )
             ToolToggleRow(
                 icon = Icons.Outlined.Link,
-                title = "Контекст URL",
-                subtitle = "Позволяет модели читать содержимое указанных ссылок",
+                title = strings.toolUrlLabel,
+                subtitle = strings.retrievedUrlsLabel,
                 checked = config.enableUrlContext,
                 enabled = toolsSupported,
                 onCheckedChange = onToggleUrlContext
             )
             ToolToggleRow(
                 icon = Icons.Outlined.Code,
-                title = "Выполнение кода (Python)",
-                subtitle = "Запуск вычислений и алгоритмов в облачной песочнице",
+                title = strings.toolPythonLabel,
+                subtitle = "Python Sandbox",
                 checked = config.enableCodeExecution,
                 enabled = toolsSupported,
                 onCheckedChange = onToggleCodeExecution
             )
             ToolToggleRow(
                 icon = Icons.Outlined.Functions,
-                title = "Function Calling (Живые функции)",
-                subtitle = "Дата/время, калькулятор, UUID, поиск по чату и свои API (${customFunctionsCount} польз.)",
+                title = strings.toolFunctionsLabel,
+                subtitle = "${strings.functionsCustomTitle} ($customFunctionsCount)",
                 checked = config.enableFunctionCalling,
                 enabled = toolsSupported,
                 onCheckedChange = onToggleFunctionCalling
             )
-            OutlinedButton(
+            StudioFrostedPillButton(
+                icon = Icons.Outlined.Functions,
+                label = strings.settingsOpenFunctionsBtn,
                 onClick = onOpenFunctionsSheet,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("open_functions_sheet_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Functions,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Настроить функции и инструменты")
-            }
+                modifier = Modifier.testTag("open_functions_sheet_button")
+            )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -580,7 +607,7 @@ fun RunSettingsPanelContent(
         // System Instructions & Few-Shot
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.system_instructions),
+                text = strings.settingsSystemSection,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -589,7 +616,7 @@ fun RunSettingsPanelContent(
                 onValueChange = onChangeSystemInstruction,
                 placeholder = {
                     Text(
-                        text = stringResource(R.string.system_instructions_hint),
+                        text = strings.settingsSystemPlaceholder,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 },
@@ -600,20 +627,12 @@ fun RunSettingsPanelContent(
                     .fillMaxWidth()
                     .testTag("system_instructions_input")
             )
-            OutlinedButton(
+            StudioFrostedPillButton(
+                icon = Icons.Outlined.School,
+                label = "${strings.settingsOpenFewShotBtn} ($fewShotCount)",
                 onClick = onOpenFewShotSheet,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("open_few_shot_sheet_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.School,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Few-Shot примеры ($fewShotCount активн.)")
-            }
+                modifier = Modifier.testTag("open_few_shot_sheet_button")
+            )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -626,7 +645,7 @@ fun RunSettingsPanelContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Модель Gemini",
+                    text = strings.settingsModelSection,
                     style = MaterialTheme.typography.titleSmall
                 )
                 Surface(
@@ -634,7 +653,7 @@ fun RunSettingsPanelContent(
                     color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                     Text(
-                        text = "Тариф: Бесплатный (Spark)",
+                        text = strings.quotaCardTier,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -692,7 +711,7 @@ fun RunSettingsPanelContent(
                                     color = MaterialTheme.colorScheme.tertiaryContainer
                                 ) {
                                     Text(
-                                        text = "Без подписки",
+                                        text = "Spark",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -705,7 +724,7 @@ fun RunSettingsPanelContent(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = option.description,
+                                text = strings.modelDescription(option),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -714,7 +733,7 @@ fun RunSettingsPanelContent(
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(
                                 imageVector = Icons.Outlined.CheckCircle,
-                                contentDescription = "Выбрана",
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -726,7 +745,7 @@ fun RunSettingsPanelContent(
         // Thinking Level + Include Thoughts
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Глубина размышления (Thinking Level)",
+                text = strings.settingsThinkingSection,
                 style = MaterialTheme.typography.titleSmall
             )
             FlowRow(
@@ -734,18 +753,18 @@ fun RunSettingsPanelContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 config.model.supportedThinkingLevels.forEach { level ->
-                    FilterChip(
+                    StudioStadiumChip(
                         selected = level == config.thinkingLevel,
+                        label = strings.thinkingLabel(level),
                         onClick = { onSelectThinking(level) },
-                        label = { Text(level.label) },
                         modifier = Modifier.testTag("thinking_${level.name.lowercase()}")
                     )
                 }
             }
             ToolToggleRow(
                 icon = Icons.Outlined.Psychology,
-                title = "Показывать ход мыслей",
-                subtitle = "Раскрывающийся блок рассуждений модели в каждом ответе",
+                title = strings.settingsIncludeThoughts,
+                subtitle = strings.thoughtsTitle,
                 checked = config.includeThoughts,
                 enabled = true,
                 onCheckedChange = onToggleIncludeThoughts
@@ -757,7 +776,7 @@ fun RunSettingsPanelContent(
         // Temperature & Top-P
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ParameterSliderHeader(
-                title = "Температура",
+                title = strings.settingsTemperature,
                 valueText = String.format(Locale.US, "%.2f", config.temperature)
             )
             Slider(
@@ -768,7 +787,7 @@ fun RunSettingsPanelContent(
             )
 
             ParameterSliderHeader(
-                title = "Top-P (разнообразие выборки)",
+                title = strings.settingsTopP,
                 valueText = String.format(Locale.US, "%.2f", config.topP)
             )
             Slider(
@@ -782,7 +801,7 @@ fun RunSettingsPanelContent(
         // Max Output Tokens
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Максимум выходных токенов (${config.maxOutputTokens})",
+                text = "${strings.settingsMaxTokens} (${config.maxOutputTokens})",
                 style = MaterialTheme.typography.titleSmall
             )
             FlowRow(
@@ -790,10 +809,10 @@ fun RunSettingsPanelContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MAX_TOKEN_PRESETS.forEach { presetTokens ->
-                    FilterChip(
+                    StudioStadiumChip(
                         selected = config.maxOutputTokens == presetTokens,
-                        onClick = { onChangeMaxOutputTokens(presetTokens) },
-                        label = { Text("$presetTokens") }
+                        label = "$presetTokens",
+                        onClick = { onChangeMaxOutputTokens(presetTokens) }
                     )
                 }
             }
@@ -802,13 +821,13 @@ fun RunSettingsPanelContent(
         // Stop Sequences
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Stop Sequences (через запятую, до 5)",
+                text = strings.settingsStopSeqLabel,
                 style = MaterialTheme.typography.titleSmall
             )
             OutlinedTextField(
                 value = config.stopSequencesInput,
                 onValueChange = onChangeStopSequences,
-                placeholder = { Text("Например: END, ###") },
+                placeholder = { Text("END, ###") },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth()
@@ -828,7 +847,7 @@ fun RunSettingsPanelContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Фильтры безопасности (Safety)",
+                    text = strings.settingsSafetySection,
                     style = MaterialTheme.typography.titleSmall
                 )
             }
@@ -837,10 +856,10 @@ fun RunSettingsPanelContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StudioSafetyPreset.entries.forEach { preset ->
-                    FilterChip(
+                    StudioStadiumChip(
                         selected = config.safetyPreset == preset,
-                        onClick = { onChangeSafetyPreset(preset) },
-                        label = { Text(preset.label) }
+                        label = strings.safetyLabel(preset),
+                        onClick = { onChangeSafetyPreset(preset) }
                     )
                 }
             }
@@ -851,7 +870,7 @@ fun RunSettingsPanelContent(
         // Theme selector
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Тема оформления",
+                text = strings.profileThemeLabel,
                 style = MaterialTheme.typography.titleSmall
             )
             FlowRow(
@@ -864,17 +883,11 @@ fun RunSettingsPanelContent(
                         ThemeMode.LIGHT -> Icons.Outlined.LightMode
                         ThemeMode.DARK -> Icons.Outlined.DarkMode
                     }
-                    FilterChip(
+                    StudioStadiumChip(
                         selected = themeMode == mode,
+                        label = strings.themeModeLabel(mode),
+                        icon = icon,
                         onClick = { onChangeThemeMode(mode) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        label = { Text(mode.label) },
                         modifier = Modifier
                             .neighborBounce(themeBounce, idx)
                             .testTag("theme_${mode.name.lowercase()}")
@@ -884,8 +897,8 @@ fun RunSettingsPanelContent(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 ToolToggleRow(
                     icon = Icons.Outlined.Palette,
-                    title = "Системные цвета (Android 17)",
-                    subtitle = "Динамическая палитра из обоев системы (Material You)",
+                    title = strings.profileDynamicColors,
+                    subtitle = "Material You",
                     checked = dynamicColorsEnabled,
                     enabled = true,
                     onCheckedChange = onToggleDynamicColors
@@ -893,19 +906,20 @@ fun RunSettingsPanelContent(
             }
             ToolToggleRow(
                 icon = Icons.Outlined.BlurOn,
-                title = "Эффект стекла и Aurora Blur",
-                subtitle = "Живое размытие фона и полупрозрачные панели",
+                title = strings.profileBlurEffects,
+                subtitle = "API 31+",
                 checked = ambientBlurEnabled,
                 enabled = true,
                 onCheckedChange = onToggleAmbientBlur
             )
             Surface(
-                shape = MaterialTheme.shapes.medium,
+                shape = ExpressiveShapes.SettingsCard,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.medium)
+                    .expressivePress()
+                    .clip(ExpressiveShapes.SettingsCard)
                     .clickable(onClick = onCycleDictationLanguage)
             ) {
                 Row(
@@ -920,9 +934,9 @@ fun RunSettingsPanelContent(
                         modifier = Modifier.size(20.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Язык голосовой диктовки", style = MaterialTheme.typography.labelLarge)
+                        Text(strings.profileDictationLang, style = MaterialTheme.typography.labelLarge)
                         Text(
-                            text = "Нажмите для смены: AUTO / RU / EN",
+                            text = "AUTO / RU / EN",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -940,6 +954,138 @@ fun RunSettingsPanelContent(
                     }
                 }
             }
+        }
+
+        // Beta Test Info Card
+        ExpressiveFrostedSectionCard(
+            blurEnabled = ambientBlurEnabled,
+            style = FrostedSurfaceStyle.GLASS_CARD
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.settingsBetaInfoTitle,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.weight(1f)
+                )
+                ExpressiveBetaBadge(label = strings.betaBadgeShort)
+            }
+            Text(
+                text = strings.settingsBetaInfoBody,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudioStadiumChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = StudioMotion.snappySpring(),
+        label = "studioChipBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = StudioMotion.snappySpring(),
+        label = "studioChipFg"
+    )
+    val chipShape = rememberMorphingCornerShape(
+        selected = selected,
+        unselectedRadius = 14.dp,
+        selectedRadius = 24.dp
+    )
+    Surface(
+        onClick = onClick,
+        shape = chipShape,
+        color = bg,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        ),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .expressivePress(pressedScale = 0.93f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                ),
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudioFrostedPillButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .expressivePress()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1006,13 +1152,18 @@ private fun ToolToggleRow(
         label = "toolBadgeTint"
     )
 
+    val cardShape = rememberMorphingCornerShape(
+        selected = checked && enabled,
+        unselectedRadius = 18.dp,
+        selectedRadius = 24.dp
+    )
     Surface(
-        shape = ExpressiveShapes.SettingsCard,
+        shape = cardShape,
         color = cardColor,
         modifier = Modifier
             .fillMaxWidth()
             .expressivePress(enabled = enabled)
-            .clip(ExpressiveShapes.SettingsCard)
+            .clip(cardShape)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
     ) {
         Row(
@@ -1020,19 +1171,18 @@ private fun ToolToggleRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = badgeBg,
-                modifier = Modifier.size(40.dp)
+            ExpressiveLivingShapeBadge(
+                shape = if (checked && enabled) ExpressiveShapes.Clover else ExpressiveShapes.Squircle,
+                containerColor = badgeBg,
+                size = 42.dp,
+                continuousSpin = checked && enabled
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = badgeTint,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = badgeTint,
+                    modifier = Modifier.size(19.dp)
+                )
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -1040,7 +1190,7 @@ private fun ToolToggleRow(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
                     text = subtitle,
@@ -1060,128 +1210,206 @@ private fun ToolToggleRow(
 @Composable
 fun EditMessageDialog(
     initialText: String,
+    blurEnabled: Boolean = true,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStudioStrings.current
     var text by remember(initialText) { mutableStateOf(initialText) }
 
-    AlertDialog(
+    ExpressiveDialogSurface(
         onDismissRequest = onDismiss,
-        title = { Text("Изменить сообщение") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Ответы ниже этого сообщения будут обновлены с новым запросом.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.take(8000) },
-                    minLines = 3,
-                    maxLines = 7,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        blurEnabled = blurEnabled
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
-        },
-        confirmButton = {
-            Button(
+            Text(
+                text = strings.editMessageTitle,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+        Text(
+            text = strings.editMessageSubtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(8000) },
+            minLines = 3,
+            maxLines = 7,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
+            }
+            ExpressiveMorphButton(
                 onClick = { onConfirm(text) },
                 enabled = text.trim().isNotEmpty()
             ) {
-                Text("Переотправить")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(strings.editMessageResend)
             }
         }
-    )
+    }
 }
 
 @Composable
 fun SavePresetDialog(
+    blurEnabled: Boolean = true,
     onConfirm: (title: String, description: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStudioStrings.current
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
-    AlertDialog(
+    ExpressiveDialogSurface(
         onDismissRequest = onDismiss,
-        title = { Text("Сохранить пресет") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it.take(120) },
-                    label = { Text("Название пресета") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it.take(400) },
-                    label = { Text("Краткое описание (необязательно)") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        blurEnabled = blurEnabled
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.BookmarkAdd,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
-        },
-        confirmButton = {
-            Button(
+            Text(
+                text = strings.savePresetTitle,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it.take(120) },
+            label = { Text(strings.savePresetNameLabel) },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = description,
+            onValueChange = { description = it.take(400) },
+            label = { Text(strings.savePresetDescLabel) },
+            maxLines = 3,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
+            }
+            ExpressiveMorphButton(
                 onClick = { onConfirm(title, description) },
                 enabled = title.trim().isNotEmpty()
             ) {
-                Text("Сохранить")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(strings.save)
             }
         }
-    )
+    }
 }
 
 @Composable
 fun RenameSessionDialog(
     initialTitle: String,
+    blurEnabled: Boolean = true,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStudioStrings.current
     var title by remember(initialTitle) { mutableStateOf(initialTitle) }
 
-    AlertDialog(
+    ExpressiveDialogSurface(
         onDismissRequest = onDismiss,
-        title = { Text("Переименовать чат") },
-        text = {
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it.take(160) },
-                label = { Text("Название чата") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+        blurEnabled = blurEnabled
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Text(
+                text = strings.renameChatTitle,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
-        },
-        confirmButton = {
-            Button(
+        }
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it.take(160) },
+            label = { Text(strings.renameChatHint) },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
+            }
+            ExpressiveMorphButton(
                 onClick = { onConfirm(title) },
                 enabled = title.trim().isNotEmpty()
             ) {
-                Text("Сохранить")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(strings.save)
             }
         }
-    )
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountProfileDialog(
     user: FirebaseUser?,
@@ -1200,6 +1428,7 @@ fun AccountProfileDialog(
     onToggleAutoSpeak: (Boolean) -> Unit = {},
     onToggleHaptics: (Boolean) -> Unit = {},
     onToggleCompactDensity: (Boolean) -> Unit = {},
+    onSelectAppLanguage: (AppLanguage) -> Unit = {},
     onClearMediaCache: () -> Unit = {},
     onSwitchOrAddAccount: () -> Unit = {},
     onRemoveSavedAccount: (String) -> Unit = {},
@@ -1209,6 +1438,7 @@ fun AccountProfileDialog(
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStudioStrings.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -1217,14 +1447,18 @@ fun AccountProfileDialog(
     val headerBounce = rememberNeighborBounceState()
     val themeBounce = rememberNeighborBounceState()
     val ttsBounce = rememberNeighborBounceState()
+    val langBounce = rememberNeighborBounceState()
 
     var diagRevision by remember { mutableIntStateOf(0) }
     val appCheckDiag = remember(diagRevision) { collectAppCheckDiagnostics(context) }
     var isRefreshingToken by remember { mutableStateOf(false) }
     var refreshFeedback by remember { mutableStateOf<String?>(null) }
+    var betaReportCopied by remember { mutableStateOf(false) }
 
+    var betaExpanded by remember { mutableStateOf(true) }
     var accountExpanded by remember { mutableStateOf(true) }
     var quotaExpanded by remember { mutableStateOf(true) }
+    var languageExpanded by remember { mutableStateOf(true) }
     var appearanceExpanded by remember { mutableStateOf(true) }
     var voiceExpanded by remember { mutableStateOf(false) }
     var securityExpanded by remember { mutableStateOf(false) }
@@ -1273,27 +1507,27 @@ fun AccountProfileDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
+                    ExpressiveMorphIconButton(
                         onClick = onDismiss,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .neighborBounce(headerBounce, 0)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Закрыть настройки",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        visualSize = 42.dp,
+                        restingRadius = 14.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.neighborBounce(headerBounce, 0)
+                    ) { tint ->
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Закрыть настройки",
+                            tint = tint,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                     Text(
-                        text = "Настройки",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = strings.profileTitle,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1302,11 +1536,12 @@ fun AccountProfileDialog(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .neighborBounce(headerBounce, 1)
                         .testTag("sign_out_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -1317,22 +1552,113 @@ fun AccountProfileDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = stringResource(R.string.sign_out),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onErrorContainer
+                            text = strings.profileSignOut,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
 
-            // 1. Account & Cloud Sync Card (Sapphire tonal circle)
+            // 0. Public Beta Test v1.8 Banner & Changelog Card
+            PixelPlayExpandableSettingsCard(
+                badgeIcon = Icons.Outlined.BugReport,
+                badgeContainerColor = ExpressiveLavenderContainer,
+                badgeContentColor = ExpressiveOnLavenderContainer,
+                badgeShape = ExpressiveShapes.Starburst,
+                continuousSpin = true,
+                title = strings.betaBannerTitle,
+                subtitle = strings.betaPillLabel,
+                expanded = betaExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
+                onToggleExpand = { betaExpanded = !betaExpanded }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.betaBannerSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ExpressiveBetaBadge(label = strings.betaNoticeChip)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    strings.betaChangelogItems.forEach { item ->
+                        Text(
+                            text = "• $item",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Text(
+                    text = strings.betaDiagnosticsHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    onClick = {
+                        val report = buildString {
+                            appendLine("AI Studio Mobile Beta Diagnostics")
+                            appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                            appendLine("Android API: ${Build.VERSION.SDK_INT} (${Build.MODEL})")
+                            appendLine("Language: ${userPreferences.appLanguage.code} (active: ${strings.langCode})")
+                            appendLine("Theme: ${themeMode.name} | DynamicColor=${userPreferences.dynamicColorsEnabled} | Blur=${userPreferences.ambientBlurEnabled}")
+                            appendLine("ActiveModel: $activeModelId | RemainingRPD=$remainingRpd/${activeQuotaSpec.rpdLimit}")
+                            appendLine("AppCheck: ${appCheckDiag.activeProviderLabel} | ${appCheckDiag.lastStatusText}")
+                            if (!appCheckDiag.lastErrorText.isNullOrBlank()) {
+                                appendLine("AppCheckError: ${appCheckDiag.lastErrorText}")
+                            }
+                            appendLine("Sessions=$totalSessionsCount | ActiveMessages=$activeMessagesCount")
+                        }
+                        clipboard.setText(AnnotatedString(report))
+                        betaReportCopied = true
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressivePress()
+                        .testTag("copy_beta_report_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (betaReportCopied) strings.copied else "${strings.copy} Beta Diagnostics",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
+            // 1. Account & Cloud Sync Card (Sapphire Clover)
             PixelPlayExpandableSettingsCard(
                 badgeIcon = Icons.Outlined.CloudSync,
                 badgeContainerColor = ExpressiveSapphireBadge,
                 badgeContentColor = ExpressiveOnSapphireBadge,
-                title = user?.displayName?.takeIf { it.isNotBlank() } ?: "Аккаунт и облако",
-                subtitle = "${user?.email ?: "Google"} • чатов: $totalSessionsCount",
+                badgeShape = ExpressiveShapes.Clover,
+                title = user?.displayName?.takeIf { it.isNotBlank() } ?: strings.profileAccountsTitle,
+                subtitle = "${user?.email ?: "Google"} • $totalSessionsCount",
                 expanded = accountExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
                 onToggleExpand = { accountExpanded = !accountExpanded }
             ) {
                 Row(
@@ -1343,7 +1669,7 @@ fun AccountProfileDialog(
                     if (photoUrl != null) {
                         AsyncImage(
                             model = photoUrl,
-                            contentDescription = "Аватар пользователя",
+                            contentDescription = strings.accountProfileDesc,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(46.dp)
@@ -1367,12 +1693,12 @@ fun AccountProfileDialog(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Синхронизация активна",
+                            text = strings.profilePlanSpark,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Чатов в облаке: $totalSessionsCount • Сообщений: $activeMessagesCount",
+                            text = "${strings.syncedChatsCount(totalSessionsCount)} • $activeMessagesCount msg",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1426,16 +1752,19 @@ fun AccountProfileDialog(
                                         )
                                     }
                                 }
-                                IconButton(
+                                ExpressiveMorphIconButton(
                                     onClick = { onRemoveSavedAccount(acc.uid) },
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .testTag("remove_saved_account_${acc.uid}")
-                                ) {
+                                    visualSize = 36.dp,
+                                    restingRadius = 12.dp,
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.testTag("remove_saved_account_${acc.uid}")
+                                ) { tint ->
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Убрать аккаунт из списка",
-                                        modifier = Modifier.size(16.dp)
+                                        contentDescription = strings.delete,
+                                        tint = tint,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -1465,7 +1794,7 @@ fun AccountProfileDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Добавить / сменить Google аккаунт",
+                            text = strings.profileSwitchAccount,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -1473,36 +1802,46 @@ fun AccountProfileDialog(
                 }
             }
 
-            // 2. Spark Quota Card (Teal tonal circle)
+            // 2. Spark Quota Card (Teal ScallopFlower)
             PixelPlayExpandableSettingsCard(
                 badgeIcon = Icons.Outlined.AutoAwesome,
                 badgeContainerColor = ExpressiveTealBadge,
                 badgeContentColor = ExpressiveOnTealBadge,
-                title = "Лимиты Spark (Бесплатно)",
-                subtitle = "Осталось: $animatedRemainingRpd/${activeQuotaSpec.rpdLimit} RPD • RPM: $remainingRpm/${activeQuotaSpec.rpmLimit}",
+                badgeShape = ExpressiveShapes.ScallopFlower,
+                continuousSpin = quotaExpanded,
+                title = strings.profileQuotasTitle,
+                subtitle = "$animatedRemainingRpd/${activeQuotaSpec.rpdLimit} RPD • RPM: $remainingRpm/${activeQuotaSpec.rpmLimit}",
                 expanded = quotaExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
                 onToggleExpand = { quotaExpanded = !quotaExpanded }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = activeQuotaSpec.displayName,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Surface(
                         onClick = onResetUsageStats,
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        modifier = Modifier.testTag("reset_usage_stats_button")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reset_usage_stats_button")
                     ) {
                         Text(
-                            text = "Сброс",
+                            text = strings.profileResetUsage,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
@@ -1511,17 +1850,22 @@ fun AccountProfileDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Запросов сегодня ($usedTodayForModel исп.)",
+                            text = "${strings.profileRequestsToday} ($usedTodayForModel)",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "$animatedRemainingRpd / ${activeQuotaSpec.rpdLimit}",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (targetRatio < 0.2f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            color = if (targetRatio < 0.2f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     LinearProgressIndicator(
@@ -1537,29 +1881,70 @@ fun AccountProfileDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "В минуту: $remainingRpm/${activeQuotaSpec.rpmLimit} RPM",
+                        text = "${strings.profileLifetimeRequests}: ${usageStats.totalLifetimeRequests}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "Токенов: $animatedTokensToday",
+                        text = "${strings.profileTokensToday}: $animatedTokensToday",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
 
-            // 3. Appearance & Android 17 Card (Plum tonal circle)
+            // 2.5 Live Language Switcher Card (Sapphire Cookie7)
+            PixelPlayExpandableSettingsCard(
+                badgeIcon = Icons.Outlined.Language,
+                badgeContainerColor = ExpressiveSapphireBadge,
+                badgeContentColor = ExpressiveOnSapphireBadge,
+                badgeShape = ExpressiveShapes.Cookie7,
+                title = strings.profileLanguageTitle,
+                subtitle = "${userPreferences.appLanguage.shortBadge} • ${userPreferences.appLanguage.nativeLabel}",
+                expanded = languageExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
+                onToggleExpand = { languageExpanded = !languageExpanded }
+            ) {
+                Text(
+                    text = strings.profileLanguageSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppLanguage.entries.forEachIndexed { idx, lang ->
+                        StudioStadiumChip(
+                            selected = userPreferences.appLanguage == lang,
+                            label = if (lang == AppLanguage.SYSTEM) lang.nativeLabel else "${lang.shortBadge} • ${lang.nativeLabel}",
+                            onClick = { onSelectAppLanguage(lang) },
+                            modifier = Modifier
+                                .neighborBounce(langBounce, idx)
+                                .testTag("lang_chip_${lang.code}")
+                        )
+                    }
+                }
+            }
+
+            // 3. Appearance & Android 17 Card (Plum WavyCircle)
             PixelPlayExpandableSettingsCard(
                 badgeIcon = Icons.Outlined.Palette,
                 badgeContainerColor = ExpressivePlumContainer,
                 badgeContentColor = ExpressiveOnPlumContainer,
-                title = "Оформление и Android 17",
-                subtitle = "${themeMode.label} • Material You ${if (userPreferences.dynamicColorsEnabled) "Вкл" else "Выкл"} • Blur",
+                badgeShape = ExpressiveShapes.WavyCircle,
+                title = strings.profileAppearanceTitle,
+                subtitle = "${strings.themeModeLabel(themeMode)} • Material You • Blur",
                 expanded = appearanceExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
                 onToggleExpand = { appearanceExpanded = !appearanceExpanded }
             ) {
                 Row(
@@ -1568,9 +1953,14 @@ fun AccountProfileDialog(
                 ) {
                     ThemeMode.entries.forEachIndexed { idx, mode ->
                         val selected = themeMode == mode
+                        val themeChipShape = rememberMorphingCornerShape(
+                            selected = selected,
+                            unselectedRadius = 14.dp,
+                            selectedRadius = 24.dp
+                        )
                         Surface(
                             onClick = { onChangeThemeMode(mode) },
-                            shape = CircleShape,
+                            shape = themeChipShape,
                             color = if (selected) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
@@ -1578,6 +1968,7 @@ fun AccountProfileDialog(
                             },
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .neighborBounce(themeBounce, idx)
                         ) {
                             Box(
@@ -1585,9 +1976,9 @@ fun AccountProfileDialog(
                                 modifier = Modifier.padding(vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = mode.label,
+                                    text = strings.themeModeLabel(mode),
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                                     ),
                                     color = if (selected) {
                                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -1603,8 +1994,8 @@ fun AccountProfileDialog(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     ToolToggleRow(
                         icon = Icons.Outlined.Palette,
-                        title = "Системные цвета (Android 17)",
-                        subtitle = "Динамическая палитра из обоев системы",
+                        title = strings.profileDynamicColors,
+                        subtitle = "Material You",
                         checked = userPreferences.dynamicColorsEnabled,
                         enabled = true,
                         onCheckedChange = onToggleDynamicColors
@@ -1612,38 +2003,40 @@ fun AccountProfileDialog(
                 }
                 ToolToggleRow(
                     icon = Icons.Outlined.BlurOn,
-                    title = "Эффект стекла и Aurora Blur",
-                    subtitle = "Живое размытие фона и полупрозрачные бары",
+                    title = strings.profileBlurEffects,
+                    subtitle = "API 31+",
                     checked = userPreferences.ambientBlurEnabled,
                     enabled = true,
                     onCheckedChange = onToggleAmbientBlur
                 )
                 ToolToggleRow(
                     icon = Icons.Outlined.Vibration,
-                    title = "Тактильный отклик",
-                    subtitle = "Легкая вибрация при отправке и жестах",
+                    title = strings.profileHaptics,
+                    subtitle = "Haptic feedback",
                     checked = userPreferences.hapticsEnabled,
                     enabled = true,
                     onCheckedChange = onToggleHaptics
                 )
                 ToolToggleRow(
                     icon = Icons.Outlined.ViewCompact,
-                    title = "Компактный режим ленты",
-                    subtitle = "Больше текста на экране",
+                    title = strings.profileCompactDensity,
+                    subtitle = "Compact layout",
                     checked = userPreferences.compactDensity,
                     enabled = true,
                     onCheckedChange = onToggleCompactDensity
                 )
             }
 
-            // 4. Voice, TTS & Playback Card (Green tonal circle)
+            // 4. Voice, TTS & Playback Card (Green Pinwheel)
             PixelPlayExpandableSettingsCard(
                 badgeIcon = Icons.AutoMirrored.Outlined.VolumeUp,
                 badgeContainerColor = ExpressiveGreenBadge,
                 badgeContentColor = ExpressiveOnGreenBadge,
-                title = "Голос и озвучка (TTS)",
-                subtitle = "Диктовка: ${userPreferences.dictationLanguage.shortBadge} • Скорость: ${userPreferences.ttsSpeed}×",
+                badgeShape = ExpressiveShapes.Pinwheel,
+                title = strings.profileVoiceTitle,
+                subtitle = "${userPreferences.dictationLanguage.shortBadge} • ${userPreferences.ttsSpeed}×",
                 expanded = voiceExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
                 onToggleExpand = { voiceExpanded = !voiceExpanded }
             ) {
                 Row(
@@ -1652,9 +2045,14 @@ fun AccountProfileDialog(
                 ) {
                     ttsPresets.forEachIndexed { idx, (speedVal, label) ->
                         val selected = kotlin.math.abs(userPreferences.ttsSpeed - speedVal) < 0.08f
+                        val speedShape = rememberMorphingCornerShape(
+                            selected = selected,
+                            unselectedRadius = 14.dp,
+                            selectedRadius = 24.dp
+                        )
                         Surface(
                             onClick = { onChangeTtsSpeed(speedVal) },
-                            shape = CircleShape,
+                            shape = speedShape,
                             color = if (selected) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
@@ -1662,6 +2060,7 @@ fun AccountProfileDialog(
                             },
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .neighborBounce(ttsBounce, idx)
                         ) {
                             Box(
@@ -1671,7 +2070,7 @@ fun AccountProfileDialog(
                                 Text(
                                     text = label,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                                     ),
                                     color = if (selected) {
                                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -1704,9 +2103,9 @@ fun AccountProfileDialog(
                             modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Язык диктовки речи", style = MaterialTheme.typography.labelLarge)
+                            Text(strings.profileDictationLang, style = MaterialTheme.typography.labelLarge)
                             Text(
-                                text = "Нажмите для смены: ${userPreferences.dictationLanguage.displayLabel}",
+                                text = userPreferences.dictationLanguage.displayLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1727,27 +2126,29 @@ fun AccountProfileDialog(
 
                 ToolToggleRow(
                     icon = Icons.Outlined.Speed,
-                    title = "Авто-озвучка ответов",
-                    subtitle = "Автоматически зачитывать новые ответы AI",
+                    title = strings.profileAutoSpeak,
+                    subtitle = "TTS",
                     checked = userPreferences.autoSpeakReplies,
                     enabled = true,
                     onCheckedChange = onToggleAutoSpeak
                 )
             }
 
-            // 5. App Check Stability Card (Amber tonal circle)
+            // 5. App Check Stability Card (Amber GemDiamond)
             PixelPlayExpandableSettingsCard(
                 badgeIcon = Icons.Outlined.VerifiedUser,
                 badgeContainerColor = ExpressiveAmberBadge,
                 badgeContentColor = ExpressiveOnAmberBadge,
-                title = "Защита App Check (403)",
+                badgeShape = ExpressiveShapes.GemDiamond,
+                title = strings.profileAppCheckTitle,
                 subtitle = "${appCheckDiag.activeProviderLabel} • ${appCheckDiag.lastStatusText}",
                 expanded = securityExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
                 onToggleExpand = { securityExpanded = !securityExpanded }
             ) {
                 appCheckDiag.lastErrorText?.let { err ->
                     Text(
-                        text = "Последнее замечание: $err",
+                        text = err,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -1768,7 +2169,7 @@ fun AccountProfileDialog(
                             val res = onRefreshAppCheck()
                             refreshFeedback = res.fold(
                                 onSuccess = { it },
-                                onFailure = { "Ошибка: ${it.localizedMessage ?: "повторите позже"}" }
+                                onFailure = { it.localizedMessage ?: strings.authDiagnosticsTitle }
                             )
                             diagRevision++
                             isRefreshingToken = false
@@ -1792,7 +2193,7 @@ fun AccountProfileDialog(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Обновляю токен…", style = MaterialTheme.typography.labelLarge)
+                            Text(strings.profileAppCheckRefresh, style = MaterialTheme.typography.labelLarge)
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
@@ -1802,7 +2203,7 @@ fun AccountProfileDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Обновить токен App Check",
+                                text = strings.profileAppCheckRefresh,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -1858,17 +2259,21 @@ fun AccountProfileDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                IconButton(
+                                ExpressiveMorphIconButton(
                                     onClick = {
                                         clipboard.setText(AnnotatedString(appCheckDiag.localDebugUuid))
-                                        refreshFeedback = "Debug UUID скопирован"
+                                        refreshFeedback = strings.copied
                                     },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
+                                    visualSize = 36.dp,
+                                    restingRadius = 12.dp,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ) { tint ->
                                     Icon(
                                         imageVector = Icons.Outlined.ContentCopy,
-                                        contentDescription = "Копировать Debug UUID",
-                                        modifier = Modifier.size(16.dp)
+                                        contentDescription = strings.authCopyUuid,
+                                        tint = tint,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -1877,14 +2282,16 @@ fun AccountProfileDialog(
                 }
             }
 
-            // 6. Cache & Storage Card (Coral tonal circle)
+            // 6. Cache & Storage Card (Coral Squircle)
             PixelPlayExpandableSettingsCard(
                 badgeIcon = Icons.Outlined.CleaningServices,
                 badgeContainerColor = ExpressiveCoralBadge,
                 badgeContentColor = ExpressiveOnCoralBadge,
-                title = "Хранилище и кеш",
-                subtitle = "Локальный кеш медиа: ${Formatter.formatShortFileSize(context, mediaCacheSizeBytes)}",
+                badgeShape = ExpressiveShapes.Squircle,
+                title = strings.profileCacheTitle,
+                subtitle = strings.profileCacheSize(Formatter.formatShortFileSize(context, mediaCacheSizeBytes)),
                 expanded = storageExpanded,
+                blurEnabled = userPreferences.ambientBlurEnabled,
                 onToggleExpand = { storageExpanded = !storageExpanded }
             ) {
                 Surface(
@@ -1909,7 +2316,7 @@ fun AccountProfileDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Очистить локальный кеш медиа",
+                            text = strings.profileClearCache,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -1928,31 +2335,60 @@ private fun PixelPlayExpandableSettingsCard(
     title: String,
     subtitle: String,
     expanded: Boolean,
+    blurEnabled: Boolean = true,
+    badgeShape: Shape = ExpressiveShapes.Squircle,
+    continuousSpin: Boolean = false,
     onToggleExpand: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = StudioMotion.snappySpring(),
+        label = "expandCardChevron"
+    )
+    val badgeRotation by animateFloatAsState(
+        targetValue = if (expanded) 15f else 0f,
+        animationSpec = StudioMotion.jellySpring(),
+        label = "expandCardBadgeSpin"
+    )
     Surface(
         shape = ExpressiveShapes.SettingsCard,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(ExpressiveShapes.SettingsCard)
             .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggleExpand)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = badgeContainerColor,
-                    modifier = Modifier.size(44.dp)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            StudioFrostedChromeBackdrop(
+                enabled = blurEnabled,
+                baseColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                style = FrostedSurfaceStyle.GLASS_CARD,
+                shape = ExpressiveShapes.SettingsCard,
+                modifier = Modifier.matchParentSize()
+            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressivePress(pressedScale = 0.985f)
+                        .clickable(onClick = onToggleExpand)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    ExpressiveLivingShapeBadge(
+                        shape = badgeShape,
+                        containerColor = badgeContainerColor,
+                        size = 46.dp,
+                        continuousSpin = continuousSpin,
+                        modifier = if (!continuousSpin) {
+                            Modifier.graphicsLayer { rotationZ = badgeRotation }
+                        } else {
+                            Modifier
+                        }
+                    ) {
                         Icon(
                             imageVector = badgeIcon,
                             contentDescription = null,
@@ -1960,45 +2396,47 @@ private fun PixelPlayExpandableSettingsCard(
                             modifier = Modifier.size(21.dp)
                         )
                     }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer { rotationZ = chevronRotation }
                     )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Свернуть раздел" else "Развернуть раздел",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = StudioMotion.panelExpandTransition,
-                exit = StudioMotion.panelCollapseTransition
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = StudioMotion.panelExpandTransition,
+                    exit = StudioMotion.panelCollapseTransition
                 ) {
-                    content()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        content()
+                    }
                 }
             }
         }
@@ -2022,6 +2460,7 @@ fun SessionActionBottomSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
     val row1Bounce = rememberNeighborBounceState()
@@ -2035,6 +2474,7 @@ fun SessionActionBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp),
@@ -2062,46 +2502,42 @@ fun SessionActionBottomSheet(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = session.title.ifBlank { "Новый чат" },
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        text = session.title.ifBlank { strings.newChat },
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${StudioModelOption.shortLabelForAny(session.modelName)} • ${session.messageCount} сообщ." +
-                            if (isPinned) " • Закреплён" else "",
+                        text = "${StudioModelOption.shortLabelForAny(session.modelName)} • ${session.messageCount}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
+                ExpressiveMorphIconButton(
                     onClick = {
                         onDismiss()
                         onRename()
                     },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .expressivePress()
-                        .testTag("session_sheet_quick_rename")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Переименовать чат",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    visualSize = 44.dp,
+                    restingRadius = 15.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("session_sheet_quick_rename")
+                ) { tint ->
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = strings.renameChatTitle,
+                        tint = tint,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
 
             AnimatedContent(
                 targetState = selectedTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = { StudioMotion.screenTransition },
                 label = "sessionSheetTabContent"
             ) { tab ->
                 if (tab == 0) {
@@ -2113,7 +2549,7 @@ fun SessionActionBottomSheet(
                         ) {
                             PixelPlayActionPill(
                                 icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                label = if (isActive) "Продолжить" else "Открыть",
+                                label = if (isActive) strings.done else strings.apply,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 onClick = {
@@ -2127,7 +2563,7 @@ fun SessionActionBottomSheet(
                             )
                             PixelPlayActionPill(
                                 icon = Icons.Outlined.PushPin,
-                                label = if (isPinned) "Откреп." else "Закреп.",
+                                label = if (isPinned) strings.unpinChat else strings.pinChat,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 onClick = {
@@ -2155,7 +2591,7 @@ fun SessionActionBottomSheet(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Outlined.Share,
-                                        contentDescription = "Экспорт чата",
+                                        contentDescription = strings.shareMarkdownMenu,
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -2169,7 +2605,7 @@ fun SessionActionBottomSheet(
                         ) {
                             PixelPlayActionPill(
                                 icon = Icons.Outlined.ContentCopy,
-                                label = "Дублировать",
+                                label = strings.copy,
                                 containerColor = ExpressivePlumContainer,
                                 contentColor = ExpressiveOnPlumContainer,
                                 onClick = {
@@ -2183,7 +2619,7 @@ fun SessionActionBottomSheet(
                             )
                             PixelPlayActionPill(
                                 icon = Icons.Outlined.Edit,
-                                label = "Имя",
+                                label = strings.rename,
                                 containerColor = ExpressiveLavenderContainer,
                                 contentColor = ExpressiveOnLavenderContainer,
                                 onClick = {
@@ -2199,7 +2635,7 @@ fun SessionActionBottomSheet(
 
                         PixelPlayActionPill(
                             icon = Icons.Outlined.DeleteOutline,
-                            label = "Удалить чат",
+                            label = strings.delete,
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             onClick = {
@@ -2222,12 +2658,12 @@ fun SessionActionBottomSheet(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            InfoLineRow("Модель", session.modelName)
-                            InfoLineRow("Сообщений", session.messageCount.toString())
-                            InfoLineRow("Temperature", String.format(Locale.US, "%.2f", session.temperature))
+                            InfoLineRow(strings.inspectorModelLabel, session.modelName)
+                            InfoLineRow(strings.chatsTab, session.messageCount.toString())
+                            InfoLineRow(strings.settingsTemperature, String.format(Locale.US, "%.2f", session.temperature))
                             InfoLineRow("Thinking", session.thinkingLevel)
                             if (session.systemInstruction.isNotBlank()) {
-                                InfoLineRow("System Prompt", session.systemInstruction.take(120))
+                                InfoLineRow(strings.systemBannerPrefix, session.systemInstruction.take(120))
                             }
                         }
                     }
@@ -2235,7 +2671,7 @@ fun SessionActionBottomSheet(
             }
 
             PixelPlaySegmentedPillSwitch(
-                options = listOf("ДЕЙСТВИЯ", "ИНФО"),
+                options = listOf(strings.moreActions.uppercase(), strings.settingsTabStudioInfo),
                 selectedIndex = selectedTab,
                 onSelectIndex = { selectedTab = it },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -2268,6 +2704,7 @@ fun MessageActionBottomSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedTab by remember { mutableIntStateOf(0) }
     val row1Bounce = rememberNeighborBounceState()
@@ -2282,6 +2719,7 @@ fun MessageActionBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp),
@@ -2292,19 +2730,18 @@ fun MessageActionBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    shape = ExpressiveShapes.Squircle,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(50.dp)
+                ExpressiveLivingShapeBadge(
+                    shape = ExpressiveShapes.Starburst,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    size = 52.dp,
+                    continuousSpin = true
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
                 Column(
                     modifier = Modifier.weight(1f),
@@ -2312,7 +2749,7 @@ fun MessageActionBottomSheet(
                 ) {
                     Text(
                         text = StudioModelOption.shortLabelForAny(message.modelUsed),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2325,31 +2762,28 @@ fun MessageActionBottomSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
+                ExpressiveMorphIconButton(
                     onClick = {
                         onCopy()
                         onDismiss()
                     },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .expressivePress()
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = "Копировать текст ответа",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    visualSize = 44.dp,
+                    restingRadius = 15.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ) { tint ->
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = "Копировать текст ответа",
+                        tint = tint,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
 
             AnimatedContent(
                 targetState = selectedTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = { StudioMotion.screenTransition },
                 label = "messageSheetTabContent"
             ) { tab ->
                 if (tab == 0) {
@@ -2360,7 +2794,7 @@ fun MessageActionBottomSheet(
                         ) {
                             PixelPlayActionPill(
                                 icon = if (isSpeaking) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
-                                label = if (isSpeaking) "Стоп" else "Озвучить",
+                                label = if (isSpeaking) strings.stopSpeakReply else strings.speakReply,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 onClick = {
@@ -2373,7 +2807,7 @@ fun MessageActionBottomSheet(
                             )
                             PixelPlayActionPill(
                                 icon = Icons.Outlined.ContentCopy,
-                                label = "Копия",
+                                label = strings.copy,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 onClick = {
@@ -2399,7 +2833,7 @@ fun MessageActionBottomSheet(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Outlined.Share,
-                                        contentDescription = "Поделиться ответом",
+                                        contentDescription = strings.fullscreenShare,
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -2413,7 +2847,7 @@ fun MessageActionBottomSheet(
                         ) {
                             PixelPlayActionPill(
                                 icon = Icons.Outlined.BookmarkAdd,
-                                label = "В закладки",
+                                label = strings.bookmarkReply,
                                 containerColor = ExpressivePlumContainer,
                                 contentColor = ExpressiveOnPlumContainer,
                                 onClick = {
@@ -2426,7 +2860,7 @@ fun MessageActionBottomSheet(
                             )
                             PixelPlayActionPill(
                                 icon = Icons.AutoMirrored.Outlined.AltRoute,
-                                label = "Ответвить",
+                                label = "Fork",
                                 containerColor = ExpressiveLavenderContainer,
                                 contentColor = ExpressiveOnLavenderContainer,
                                 onClick = {
@@ -2445,7 +2879,7 @@ fun MessageActionBottomSheet(
                         ) {
                             PixelPlayActionPill(
                                 icon = Icons.Outlined.Info,
-                                label = "Инспектор",
+                                label = strings.inspectorTitle,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 onClick = {
@@ -2459,7 +2893,7 @@ fun MessageActionBottomSheet(
                             if (canRegenerate) {
                                 PixelPlayActionPill(
                                     icon = Icons.Outlined.Refresh,
-                                    label = "Повторить",
+                                    label = strings.regenerateReply,
                                     containerColor = ExpressiveCoralBadge,
                                     contentColor = ExpressiveOnCoralBadge,
                                     onClick = {
@@ -2473,7 +2907,7 @@ fun MessageActionBottomSheet(
                             } else {
                                 PixelPlayActionPill(
                                     icon = Icons.Outlined.DeleteOutline,
-                                    label = "Удалить",
+                                    label = strings.delete,
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
                                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                     onClick = {
@@ -2497,21 +2931,15 @@ fun MessageActionBottomSheet(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            InfoLineRow("Модель", message.modelUsed)
-                            InfoLineRow("Длина текста", "${message.text.length} симв.")
+                            InfoLineRow(strings.inspectorModelLabel, message.modelUsed)
+                            InfoLineRow("Length", "${message.text.length}")
                             if (telemetry != null) {
-                                InfoLineRow("Время генерации", "${telemetry.durationMs} мс")
+                                InfoLineRow(strings.inspectorLatencyLabel, "${telemetry.durationMs} ms")
                                 telemetry.tokenUsage?.let { usage ->
-                                    InfoLineRow("Всего токенов", "${usage.totalTokens} tok")
-                                    InfoLineRow("Входные токены", "${usage.promptTokens} tok")
-                                    InfoLineRow("Выходные токены", "${usage.candidatesTokens} tok")
-                                    if (usage.thoughtsTokens > 0) {
-                                        InfoLineRow("Токены мыслей", "${usage.thoughtsTokens} tok")
-                                    }
+                                    InfoLineRow(strings.inspectorTokensLabel, "${usage.promptTokens} / ${usage.candidatesTokens} / ${usage.thoughtsTokens}")
                                 }
-                                InfoLineRow("Источники / Tools", "${telemetry.groundingSources.size} ист. • ${telemetry.toolCalls.size} функ.")
                             } else {
-                                InfoLineRow("Роль / Модель", "${message.role} • ${StudioModelOption.shortLabelForAny(message.modelUsed)}")
+                                InfoLineRow(strings.inspectorRoleLabel, "${message.role} • ${StudioModelOption.shortLabelForAny(message.modelUsed)}")
                             }
                         }
                     }
@@ -2519,7 +2947,7 @@ fun MessageActionBottomSheet(
             }
 
             PixelPlaySegmentedPillSwitch(
-                options = listOf("ДЕЙСТВИЯ", "ИНФО"),
+                options = listOf(strings.moreActions.uppercase(), strings.settingsTabStudioInfo),
                 selectedIndex = selectedTab,
                 onSelectIndex = { selectedTab = it },
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -2545,7 +2973,9 @@ private fun PixelPlayActionPill(
         onClick = onClick,
         shape = CircleShape,
         color = containerColor,
-        modifier = modifier.height(54.dp)
+        modifier = modifier
+            .height(54.dp)
+            .expressivePress()
     ) {
         Row(
             modifier = Modifier
@@ -2563,7 +2993,7 @@ private fun PixelPlayActionPill(
             Spacer(modifier = Modifier.width(7.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

@@ -5,17 +5,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
-import android.media.MediaRecorder
 import android.net.Uri
-import android.os.Build
 import android.provider.OpenableColumns
 import com.example.model.AttachmentKind
 import com.example.model.PendingAttachment
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 private const val MAX_INLINE_BYTES = 18 * 1024 * 1024L // Safe margin under 20MB inline limit
@@ -74,6 +74,10 @@ object AttachmentLoader {
                     sizeBytes = finalBytes.size.toLong()
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: OutOfMemoryError) {
+            Result.failure(IllegalArgumentException("Недостаточно памяти для обработки этого файла. Выберите файл меньшего размера."))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -226,100 +230,8 @@ object AttachmentLoader {
     }
 }
 
-class AudioRecorderController(private val context: Context) {
-    private var recorder: MediaRecorder? = null
-    private var outputFile: File? = null
-
-    fun startRecording(): Result<Unit> {
-        return try {
-            stopAndCleanup()
-            val file = File(context.cacheDir, "voice_prompt_${System.currentTimeMillis()}.m4a")
-            val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-            mediaRecorder.apply {
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioEncodingBitRate(96_000)
-                setAudioSamplingRate(44_100)
-                setOutputFile(file.absolutePath)
-                prepare()
-                start()
-            }
-            recorder = mediaRecorder
-            outputFile = file
-            Result.success(Unit)
-        } catch (e: Exception) {
-            stopAndCleanup()
-            Result.failure(e)
-        }
-    }
-
-    fun stopAndBuildAttachment(): Result<PendingAttachment> {
-        return try {
-            val activeRecorder = recorder
-                ?: return Result.failure(IllegalStateException("Запись не была запущена."))
-            val file = outputFile
-                ?: return Result.failure(IllegalStateException("Аудиофайл не найден."))
-
-            try {
-                activeRecorder.stop()
-            } finally {
-                activeRecorder.release()
-                recorder = null
-            }
-
-            val bytes = file.readBytes()
-            file.delete()
-            outputFile = null
-
-            if (bytes.isEmpty()) {
-                return Result.failure(IllegalStateException("Записанный аудиофайл пуст."))
-            }
-
-            Result.success(
-                PendingAttachment(
-                    id = UUID.randomUUID().toString(),
-                    kind = AttachmentKind.AUDIO,
-                    name = "Голосовая заметка.m4a",
-                    mimeType = "audio/mp4",
-                    bytes = bytes,
-                    sizeBytes = bytes.size.toLong()
-                )
-            )
-        } catch (e: Exception) {
-            stopAndCleanup()
-            Result.failure(e)
-        }
-    }
-
-    fun stopAndCleanup() {
-        try {
-            recorder?.run {
-                try {
-                    stop()
-                } catch (_: Exception) {
-                }
-                try {
-                    release()
-                } catch (_: Exception) {
-                }
-            }
-        } catch (_: Exception) {
-        } finally {
-            recorder = null
-            outputFile?.delete()
-            outputFile = null
-        }
-    }
-}
-
 fun formatFileSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes Б"
     bytes < 1024 * 1024 -> "${bytes / 1024} КБ"
-    else -> String.format("%.1f МБ", bytes / (1024f * 1024f))
+    else -> String.format(Locale.US, "%.1f МБ", bytes / (1024f * 1024f))
 }

@@ -413,7 +413,9 @@ object MathExpressionEvaluator {
                 if (!eat(')'.code)) throw IllegalArgumentException("Отсутствует закрывающая скобка ')'")
             } else if ((ch in '0'.code..'9'.code) || ch == '.'.code) {
                 while ((ch in '0'.code..'9'.code) || ch == '.'.code) nextChar()
-                x = str.substring(startPos, pos).toDouble()
+                val token = str.substring(startPos, pos)
+                x = token.toDoubleOrNull()
+                    ?: throw IllegalArgumentException("Некорректное число: '$token'")
             } else if (ch in 'a'.code..'z'.code || ch in 'A'.code..'Z'.code) {
                 while (ch in 'a'.code..'z'.code || ch in 'A'.code..'Z'.code || ch in '0'.code..'9'.code) {
                     nextChar()

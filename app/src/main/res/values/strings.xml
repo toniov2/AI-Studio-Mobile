@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AI Studio</string>
     <string name="auth_subtitle">Мобильная студия промптов и мультимодального анализа Gemini</string>

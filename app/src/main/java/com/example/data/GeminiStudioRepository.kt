@@ -1,8 +1,9 @@
 package com.example.data
 
+import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Log
+import com.example.media.LocalMediaCache
 import com.example.model.AttachmentKind
 import com.example.model.BuiltinToolId
 import com.example.model.ChatMessage
@@ -23,10 +24,12 @@ import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
 import com.example.model.TokenUsageSummary
 import com.example.model.ToolCallTrace
+import com.example.security.ensureValidAppCheckToken
+import com.example.security.getLastAppCheckDiagnosticError
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
-import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.ai.type.AspectRatio
 import com.google.firebase.ai.type.CodeExecutionResultPart
 import com.google.firebase.ai.type.Content
@@ -53,7 +56,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -243,11 +245,15 @@ class GeminiStudioRepository {
         val trimmedSystem = buildEffectiveSystemInstruction(params)
         val tools = buildToolsList(params)
         val stops = params.stopSequences.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
-        val requestedMaxTokens = if (params.appPlatform != null) {
-            maxOf(params.maxOutputTokens, 8192)
-        } else {
-            params.maxOutputTokens
+        val thinkingMinTokens = when (safeLevel) {
+            StudioThinkingLevel.HIGH -> 4096
+            StudioThinkingLevel.MEDIUM -> 2048
+            else -> 128
         }
+        val requestedMaxTokens = maxOf(
+            if (params.appPlatform != null) maxOf(params.maxOutputTokens, 8192) else params.maxOutputTokens,
+            thinkingMinTokens
+        )
 
         return Firebase.ai.generativeModel(
             modelName = params.model.modelId,
@@ -281,6 +287,12 @@ class GeminiStudioRepository {
         val trimmedSystem = params.systemInstruction.trim()
         val stops = params.stopSequences.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
 
+        val thinkingMinTokens = when (safeLevel) {
+            StudioThinkingLevel.HIGH -> 4096
+            StudioThinkingLevel.MEDIUM -> 2048
+            else -> 512
+        }
+
         return Firebase.ai.generativeModel(
             modelName = params.model.modelId,
             generationConfig = generationConfig {
@@ -288,7 +300,7 @@ class GeminiStudioRepository {
                 topP = params.topP.coerceIn(0.05, 1.0).toFloat()
                 responseMimeType = "application/json"
                 responseSchema = schema
-                maxOutputTokens = params.maxOutputTokens.coerceIn(512, 8192)
+                maxOutputTokens = maxOf(params.maxOutputTokens, thinkingMinTokens).coerceIn(512, 8192)
                 if (stops.isNotEmpty()) {
                     stopSequences = stops
                 }
@@ -322,7 +334,14 @@ class GeminiStudioRepository {
         val properties = linkedMapOf<String, Schema>()
         val optionalProperties = mutableListOf<String>()
         for (field in cleanFields) {
-            val key = field.name.trim()
+            val baseKey = field.name.trim().replace(Regex("\\s+"), "_")
+            if (baseKey.isEmpty()) continue
+            var key = baseKey
+            var suffix = 2
+            while (key in properties) {
+                key = "${baseKey}_$suffix"
+                suffix++
+            }
             val desc = field.description.trim().ifEmpty { null }
             val fieldSchema = when (field.type) {
                 JsonFieldType.STRING -> Schema.string(description = desc)
@@ -375,17 +394,21 @@ class GeminiStudioRepository {
             raw.contains("attestation", ignoreCase = true)
     }
 
-    private suspend fun refreshAppCheckTokenBestEffort(): Boolean {
-        return try {
-            withTimeout(8_000L) {
-                val token = FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
-                token.token.isNotBlank()
+    private fun resolveAppContext(): Context? =
+        runCatching { FirebaseApp.getInstance().applicationContext }.getOrNull()
+
+    private suspend fun ensureAppCheckReady(forceRefresh: Boolean = false) {
+        val appContext = resolveAppContext() ?: return
+        val result = ensureValidAppCheckToken(appContext, forceRefresh = forceRefresh)
+        if (result.isFailure) {
+            val err = result.exceptionOrNull()
+            Log.w(
+                TAG,
+                "App Check check failed (forceRefresh=$forceRefresh): ${err?.message}"
+            )
+            if (forceRefresh && err != null) {
+                throw err
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to force-refresh App Check token before retry: ${t.message}")
-            false
         }
     }
 
@@ -402,11 +425,13 @@ class GeminiStudioRepository {
             buf.toString().trim()
         }
         return try {
+            ensureAppCheckReady(forceRefresh = false)
             val improved = try {
                 executeOnce()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                if (isAppCheckOr403Failure(e) && refreshAppCheckTokenBestEffort()) {
+                if (isAppCheckOr403Failure(e)) {
+                    ensureAppCheckReady(forceRefresh = true)
                     executeOnce()
                 } else {
                     throw e
@@ -461,7 +486,11 @@ class GeminiStudioRepository {
         }
 
         val fewShotHistory = mapFewShotToSdk(params.fewShotExamples)
-        val sdkHistory = fewShotHistory + mapHistoryToSdk(historyMessages)
+        val sdkHistory = sanitizeConversationHistory(
+            fewShot = fewShotHistory,
+            history = mapHistoryToSdk(historyMessages),
+            dropTrailingUserTurn = true
+        )
         val userContent = buildMultimodalUserContent(promptText, attachments)
         val runtimeSnapshot = WorkspaceRuntimeSnapshot(
             modelId = params.model.modelId,
@@ -495,6 +524,8 @@ class GeminiStudioRepository {
             groundingSources.clear()
             retrievedUrls.clear()
             toolCallTraces.clear()
+            var lastFinishReasonName: String? = null
+            var blockReasonName: String? = null
 
             return withTimeout(timeoutMs) {
                 val chat = model.startChat(history = sdkHistory)
@@ -505,7 +536,9 @@ class GeminiStudioRepository {
                     val roundFunctionCalls = mutableListOf<FunctionCallPart>()
 
                     chat.sendMessageStream(nextInput).collect { chunk ->
+                        chunk.promptFeedback?.blockReason?.name?.let { blockReasonName = it }
                         val candidate = chunk.candidates.firstOrNull()
+                        candidate?.finishReason?.name?.let { lastFinishReasonName = it }
                         val parts = candidate?.content?.parts.orEmpty()
 
                         if (parts.isNotEmpty()) {
@@ -627,20 +660,29 @@ class GeminiStudioRepository {
                     round++
                 }
 
-                answerBuf.toString().trim()
+                val trimmedAnswer = answerBuf.toString().trim()
+                if (trimmedAnswer.isBlank()) {
+                    throwBlankModelResponse(
+                        blockReason = blockReasonName,
+                        finishReason = lastFinishReasonName,
+                        hasThoughts = thoughtsBuf.isNotBlank()
+                    )
+                }
+                trimmedAnswer
             }
         }
 
         var usedModelId = params.model.modelId
         val primaryTimeout = resolvePrimaryTimeoutMs(params)
         val resultText = try {
+            ensureAppCheckReady(forceRefresh = false)
             try {
                 runAttempt(primaryModel, params.model.modelId, primaryTimeout)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (isAppCheckOr403Failure(e)) {
-                    Log.w(TAG, "Primary hit 403/App Check; force-refreshing token and retrying", e)
-                    refreshAppCheckTokenBestEffort()
+                    Log.w(TAG, "Primary hit 403/App Check; recovering token and retrying", e)
+                    ensureAppCheckReady(forceRefresh = true)
                     runAttempt(primaryModel, params.model.modelId, primaryTimeout)
                 } else {
                     throw e
@@ -710,11 +752,22 @@ class GeminiStudioRepository {
         suspend fun runAttempt(model: GenerativeModel, modelId: String, timeoutMs: Long): String {
             thoughtsBuf.clear()
             lastUsage = null
+            var lastFinishReasonName: String? = null
+            var blockReasonName: String? = null
             return withTimeout(timeoutMs) {
                 val buffer = StringBuilder()
-                val chat = model.startChat(history = mapFewShotToSdk(params.fewShotExamples))
+                val chat = model.startChat(
+                    history = sanitizeConversationHistory(
+                        fewShot = mapFewShotToSdk(params.fewShotExamples),
+                        history = emptyList(),
+                        dropTrailingUserTurn = false
+                    )
+                )
                 chat.sendMessageStream(userContent).collect { chunk ->
-                    val parts = chunk.candidates.firstOrNull()?.content?.parts.orEmpty()
+                    chunk.promptFeedback?.blockReason?.name?.let { blockReasonName = it }
+                    val candidate = chunk.candidates.firstOrNull()
+                    candidate?.finishReason?.name?.let { lastFinishReasonName = it }
+                    val parts = candidate?.content?.parts.orEmpty()
                     if (parts.isNotEmpty()) {
                         for (part in parts) {
                             if (part is TextPart) {
@@ -744,19 +797,29 @@ class GeminiStudioRepository {
                         )
                     }
                 }
-                buffer.toString()
+                val raw = buffer.toString().trim()
+                if (raw.isBlank()) {
+                    throwBlankModelResponse(
+                        blockReason = blockReasonName,
+                        finishReason = lastFinishReasonName,
+                        hasThoughts = thoughtsBuf.isNotBlank(),
+                        isJsonMode = true
+                    )
+                }
+                raw
             }
         }
 
         var usedModelId = params.model.modelId
         val primaryTimeout = resolvePrimaryTimeoutMs(params)
         val rawJson = try {
+            ensureAppCheckReady(forceRefresh = false)
             try {
                 runAttempt(primaryModel, params.model.modelId, primaryTimeout)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (isAppCheckOr403Failure(e)) {
-                    refreshAppCheckTokenBestEffort()
+                    ensureAppCheckReady(forceRefresh = true)
                     runAttempt(primaryModel, params.model.modelId, primaryTimeout)
                 } else {
                     throw e
@@ -775,6 +838,9 @@ class GeminiStudioRepository {
             runAttempt(fallbackModel, usedModelId, FALLBACK_TIMEOUT_MS)
         }
 
+        if (rawJson.isBlank()) {
+            throw IllegalStateException("Модель вернула пустой JSON. Попробуйте упростить схему или увеличить Max Tokens.")
+        }
         val prettyJson = formatJsonSafely(rawJson)
         val formattedOutput = "```json\n$prettyJson\n```"
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
@@ -843,7 +909,7 @@ class GeminiStudioRepository {
             } else {
                 val requestContent = content {
                     for (img in inputImages) {
-                        val bmp = BitmapFactory.decodeByteArray(img.bytes, 0, img.bytes.size)
+                        val bmp = LocalMediaCache.decodeSampledBitmapFromBytes(img.bytes, maxDimension = 1600)
                         if (bmp != null) image(bmp)
                     }
                     text(fullPrompt)
@@ -852,12 +918,13 @@ class GeminiStudioRepository {
             }
         }
 
+        ensureAppCheckReady(forceRefresh = false)
         val response = try {
             runImageRequest()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             if (isAppCheckOr403Failure(e)) {
-                refreshAppCheckTokenBestEffort()
+                ensureAppCheckReady(forceRefresh = true)
                 runImageRequest()
             } else {
                 throw e
@@ -900,15 +967,19 @@ class GeminiStudioRepository {
     ): Result<Int> {
         return try {
             val model = buildChatModel(params)
-            val allContents = mapFewShotToSdk(params.fewShotExamples) +
-                mapHistoryToSdk(historyMessages) +
-                buildMultimodalUserContent(promptText, attachments)
+            val sanitizedHistory = sanitizeConversationHistory(
+                fewShot = mapFewShotToSdk(params.fewShotExamples),
+                history = mapHistoryToSdk(historyMessages) + buildMultimodalUserContent(promptText, attachments),
+                dropTrailingUserTurn = false
+            )
+            val allContents = sanitizedHistory
+            ensureAppCheckReady(forceRefresh = false)
             val resp = try {
                 withTimeout(10_000L) { model.countTokens(allContents) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (isAppCheckOr403Failure(e)) {
-                    refreshAppCheckTokenBestEffort()
+                    ensureAppCheckReady(forceRefresh = true)
                     withTimeout(10_000L) { model.countTokens(allContents) }
                 } else {
                     throw e
@@ -922,28 +993,107 @@ class GeminiStudioRepository {
         }
     }
 
+    private fun throwBlankModelResponse(
+        blockReason: String?,
+        finishReason: String?,
+        hasThoughts: Boolean,
+        isJsonMode: Boolean = false
+    ): Nothing {
+        if (!blockReason.isNullOrBlank()) {
+            throw IllegalStateException("Запрос заблокирован фильтром безопасности ($blockReason). Попробуйте смягчить формулировку.")
+        }
+        when (finishReason) {
+            "MAX_TOKENS" -> throw IllegalStateException(
+                if (hasThoughts) {
+                    "Модель исчерпала лимит Max Output Tokens на внутренние рассуждения. Увеличьте Max Tokens или снизьте глубину мышления."
+                } else {
+                    "Достигнут лимит Max Output Tokens до вывода ответа. Увеличьте Max Tokens в настройках."
+                }
+            )
+            "SAFETY", "RECITATION", "PROHIBITED_CONTENT", "SPII", "BLOCKLIST" -> throw IllegalStateException(
+                "Ответ остановлен политикой безопасности ($finishReason). Попробуйте переформулировать запрос."
+            )
+            else -> throw IllegalStateException(
+                if (isJsonMode) {
+                    "Модель вернула пустой JSON. Попробуйте упростить схему или увеличить Max Tokens."
+                } else {
+                    "Модель вернула пустой ответ. Попробуйте переформулировать запрос."
+                }
+            )
+        }
+    }
+
+    private fun collectErrorChain(e: Throwable): String = buildString {
+        var cur: Throwable? = e
+        var depth = 0
+        while (cur != null && depth < 6) {
+            append(cur::class.java.simpleName).append(':').append(' ')
+            append(cur.localizedMessage ?: cur.message.orEmpty()).append(' ')
+            cur = cur.cause
+            depth++
+        }
+    }
+
+    private fun hasExceptionInChain(e: Throwable, simpleNames: Set<String>): Boolean {
+        var cur: Throwable? = e
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur::class.java.simpleName in simpleNames) return true
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
     fun formatReadableAiError(e: Throwable): String {
         val raw = e.localizedMessage ?: e.message.orEmpty()
+        val chain = collectErrorChain(e)
         return when {
             e is ContentBlockedException ->
                 "Ответ заблокирован настройками безопасности. Попробуйте смягчить формулировку или изменить Safety Settings."
             e is ResponseStoppedException ->
                 "Генерация остановлена (достигнут лимит Max Output Tokens или стоп-последовательность). Увеличьте Max Tokens в настройках."
-            e is QuotaExceededException || raw.contains("429") ->
-                "Превышен лимит запросов (429). Подождите несколько секунд или переключитесь на Gemini 3.5 Flash-Lite."
-            raw.contains("403") || raw.contains("app check", ignoreCase = true) -> {
-                val detail = raw.trim().take(150)
-                val base = if (detail.isNotBlank()) {
-                    "Ошибка доступа / App Check (403): $detail"
-                } else {
-                    "Ошибка доступа / App Check (403)."
+            chain.contains("billing", ignoreCase = true) ||
+                chain.contains("blaze", ignoreCase = true) ||
+                chain.contains("pay-as-you-go", ignoreCase = true) ||
+                chain.contains("failed_precondition", ignoreCase = true) ->
+                "Эта модель или функция (например, генерация изображений Nano Banana) требует платного тарифа Firebase Blaze. Переключитесь на бесплатные текстовые модели Spark."
+            chain.contains("403") ||
+                chain.contains("app check", ignoreCase = true) ||
+                chain.contains("recaptcha", ignoreCase = true) ||
+                chain.contains("attestation", ignoreCase = true) -> {
+                val rawDetail = raw.trim().take(200)
+                val diagError = resolveAppContext()?.let(::getLastAppCheckDiagnosticError)
+                val combined = when {
+                    !diagError.isNullOrBlank() && !rawDetail.contains(diagError.take(24), ignoreCase = true) ->
+                        if (rawDetail.isNotBlank()) "$rawDetail\nПричина: $diagError" else diagError
+                    rawDetail.isNotBlank() -> rawDetail
+                    else -> "Не удалось подтвердить подлинность приложения."
                 }
-                "$base\nСовет: проверьте точное время на устройстве, VPN и Google Play Сервисы или нажмите «Обновить токен App Check» в Профиле."
+                "Ошибка доступа / App Check (403): $combined\nСовет: проверьте время/VPN и Google Play Сервисы, нажмите «Обновить токен App Check» в Профиле или переключитесь на Debug UUID для тестовой сборки."
             }
-            raw.contains("503") || raw.contains("unavailable", ignoreCase = true) || raw.contains("overloaded", ignoreCase = true) ->
+            chain.contains("404") ||
+                chain.contains("not_found", ignoreCase = true) ||
+                chain.contains("is not found for api version", ignoreCase = true) ||
+                chain.contains("does not exist", ignoreCase = true) ->
+                "Выбранная модель временно недоступна или не активирована на сервере (404). Переключитесь на Gemini 4 Hydrogen, Gemini Helium, 3.8 Flash или 3.5 Flash-Lite."
+            chain.contains("400") ||
+                chain.contains("invalid_argument", ignoreCase = true) ||
+                chain.contains("invalid argument", ignoreCase = true) ||
+                chain.contains("thinking_level", ignoreCase = true) ||
+                chain.contains("must alternate", ignoreCase = true) ->
+                "Некорректный параметр запроса (400): ${raw.trim().take(180).ifBlank { "проверьте выбранную модель, JSON-схему или историю диалога." }}"
+            e is QuotaExceededException || chain.contains("429") ->
+                "Превышен лимит запросов (429). Подождите несколько секунд или переключитесь на Gemini 3.5 Flash-Lite."
+            chain.contains("503") || chain.contains("unavailable", ignoreCase = true) || chain.contains("overloaded", ignoreCase = true) ->
                 "Сервер Gemini временно перегружен (503). Повторите запрос через пару секунд или выберите Flash-Lite."
-            e is TimeoutCancellationException || e is RequestTimeoutException || raw.contains("504") || raw.contains("deadline exceeded", ignoreCase = true) ->
+            e is TimeoutCancellationException || e is RequestTimeoutException || chain.contains("504") || chain.contains("deadline exceeded", ignoreCase = true) ->
                 "Превышено время ожидания ответа от Gemini. Попробуйте еще раз или уменьшите глубину мышления."
+            hasExceptionInChain(e, setOf("UnknownHostException", "ConnectException", "SSLException", "SocketTimeoutException", "SocketException")) ||
+                chain.contains("unable to resolve host", ignoreCase = true) ||
+                chain.contains("failed to connect", ignoreCase = true) ||
+                chain.contains("network is unreachable", ignoreCase = true) ->
+                "Проблема с сетью или DNS при подключении к Gemini. Проверьте интернет, системное время и VPN."
             else -> raw.ifBlank { "Ошибка генерации ответа Gemini." }
         }
     }
@@ -975,6 +1125,40 @@ class GeminiStudioRepository {
             }
     }
 
+    internal fun sanitizeConversationHistory(
+        fewShot: List<Content>,
+        history: List<Content>,
+        dropTrailingUserTurn: Boolean = true
+    ): List<Content> {
+        val combined = (fewShot + history).filter { it.parts.isNotEmpty() }
+        val merged = mutableListOf<Content>()
+        for (item in combined) {
+            val normalizedRole = if (item.role == "model") "model" else "user"
+            if (merged.isEmpty() && normalizedRole == "model") {
+                // Gemini chat history must start with a user turn.
+                continue
+            }
+            val last = merged.lastOrNull()
+            if (last != null && last.role == normalizedRole) {
+                merged[merged.lastIndex] = content(normalizedRole) {
+                    last.parts.forEach { part(it) }
+                    item.parts.forEach { part(it) }
+                }
+            } else {
+                merged.add(
+                    if (item.role == normalizedRole) item
+                    else content(normalizedRole) { item.parts.forEach { part(it) } }
+                )
+            }
+        }
+        if (dropTrailingUserTurn) {
+            while (merged.lastOrNull()?.role == "user") {
+                merged.removeAt(merged.lastIndex)
+            }
+        }
+        return merged
+    }
+
     private fun buildMultimodalUserContent(
         promptText: String,
         attachments: List<PendingAttachment>
@@ -989,7 +1173,7 @@ class GeminiStudioRepository {
         for (attachment in attachments) {
             when (attachment.kind) {
                 AttachmentKind.IMAGE -> {
-                    val bitmap = BitmapFactory.decodeByteArray(attachment.bytes, 0, attachment.bytes.size)
+                    val bitmap = LocalMediaCache.decodeSampledBitmapFromBytes(attachment.bytes, maxDimension = 1600)
                     if (bitmap != null) {
                         image(bitmap)
                     } else {

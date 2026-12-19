@@ -15,10 +15,10 @@ import com.example.data.StudioInferenceParams
 import com.example.data.StudioUserPreferences
 import com.example.data.ThemePreferencesRepository
 import com.example.media.AttachmentLoader
-import com.example.media.AudioRecorderController
 import com.example.media.LocalMediaCache
 import com.example.media.SpeechDictationController
 import com.example.media.StudioTtsController
+import com.example.model.AppLanguage
 import com.example.model.AttachmentKind
 import com.example.model.BookmarkedReply
 import com.example.model.BuiltinToolId
@@ -63,10 +63,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -240,12 +242,6 @@ class StudioViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
-    private val _isRecordingAudio = MutableStateFlow(false)
-    val isRecordingAudio: StateFlow<Boolean> = _isRecordingAudio.asStateFlow()
-
-    private val _recordingSeconds = MutableStateFlow(0)
-    val recordingSeconds: StateFlow<Int> = _recordingSeconds.asStateFlow()
-
     private val _isDictatingSpeech = MutableStateFlow(false)
     val isDictatingSpeech: StateFlow<Boolean> = _isDictatingSpeech.asStateFlow()
 
@@ -273,8 +269,7 @@ class StudioViewModel(
 
     private var activeGenerationJob: Job? = null
     private var persistSettingsJob: Job? = null
-    private var recordingTimerJob: Job? = null
-    private var audioRecorderController: AudioRecorderController? = null
+    private val cloudRetryTrigger = MutableStateFlow(0)
     private var pendingCameraUri: Uri? = null
     private var pendingCameraFile: File? = null
     private var lastRetryablePrompt: String = ""
@@ -285,63 +280,70 @@ class StudioViewModel(
     }
 
     val sessionsState: StateFlow<CloudUiState<List<ChatSession>>> =
-        cloudRepository.observeSessions(currentUserId)
-            .map<List<ChatSession>, CloudUiState<List<ChatSession>>> { CloudUiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val root = firestoreError ?: error
-                Log.w(TAG, "Failed to observe sessions", root)
-                emit(CloudUiState.Error(root.localizedMessage ?: "Ошибка загрузки истории."))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = CloudUiState.Loading
-            )
-
-    val presetsState: StateFlow<CloudUiState<List<PromptPreset>>> =
-        cloudRepository.observePresets(currentUserId)
-            .map<List<PromptPreset>, CloudUiState<List<PromptPreset>>> { CloudUiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val root = firestoreError ?: error
-                Log.w(TAG, "Failed to observe presets", root)
-                emit(CloudUiState.Error(root.localizedMessage ?: "Ошибка загрузки пресетов."))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000L),
-                initialValue = CloudUiState.Loading
-            )
-
-    val activeMessagesState: StateFlow<CloudUiState<List<ChatMessage>>> =
-        _activeSessionId.flatMapLatest { sessionId ->
-            if (sessionId.isNullOrBlank()) {
-                flowOf(CloudUiState.Success(emptyList()))
-            } else {
-                cloudRepository.observeMessages(currentUserId, sessionId)
-                    .map<List<ChatMessage>, CloudUiState<List<ChatMessage>>> { CloudUiState.Success(it) }
-                    .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val root = firestoreError ?: error
-                        Log.w(TAG, "Failed to observe messages", root)
-                        emit(CloudUiState.Error(root.localizedMessage ?: "Ошибка загрузки сообщений."))
-                    }
-            }
+        cloudRetryTrigger.flatMapLatest {
+            cloudRepository.observeSessions(currentUserId)
+                .map<List<ChatSession>, CloudUiState<List<ChatSession>>> { CloudUiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val root = firestoreError ?: error
+                    Log.w(TAG, "Failed to observe sessions", root)
+                    emit(CloudUiState.Error(root.localizedMessage ?: "Ошибка загрузки истории."))
+                }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = CloudUiState.Success(emptyList())
+            initialValue = CloudUiState.Loading
         )
+
+    val presetsState: StateFlow<CloudUiState<List<PromptPreset>>> =
+        cloudRetryTrigger.flatMapLatest {
+            cloudRepository.observePresets(currentUserId)
+                .map<List<PromptPreset>, CloudUiState<List<PromptPreset>>> { CloudUiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val root = firestoreError ?: error
+                    Log.w(TAG, "Failed to observe presets", root)
+                    emit(CloudUiState.Error(root.localizedMessage ?: "Ошибка загрузки пресетов."))
+                }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = CloudUiState.Loading
+        )
+
+    val activeMessagesState: StateFlow<CloudUiState<List<ChatMessage>>> =
+        combine(_activeSessionId, cloudRetryTrigger) { sessionId, _ -> sessionId }
+            .flatMapLatest { sessionId ->
+                if (sessionId.isNullOrBlank()) {
+                    flowOf(CloudUiState.Success(emptyList()))
+                } else {
+                    cloudRepository.observeMessages(currentUserId, sessionId)
+                        .map<List<ChatMessage>, CloudUiState<List<ChatMessage>>> { CloudUiState.Success(it) }
+                        .catch { error ->
+                            val firestoreError = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val root = firestoreError ?: error
+                            Log.w(TAG, "Failed to observe messages", root)
+                            emit(CloudUiState.Error(root.localizedMessage ?: "Ошибка загрузки сообщений."))
+                        }
+                }
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = CloudUiState.Success(emptyList())
+            )
+
+    fun retryCloudSync() {
+        cloudRetryTrigger.value += 1
+    }
 
     fun updatePromptInput(text: String) {
         _promptInput.value = text
@@ -393,7 +395,7 @@ class StudioViewModel(
         val thinking = model.coerceThinkingLevel(StudioThinkingLevel.fromName(session.thinkingLevel))
         val current = _workspaceConfig.value
         val safeCompare = if (current.compareModel == model) {
-            StudioModelOption.entries.first { it != model }
+            StudioModelOption.entries.firstOrNull { it != model } ?: model
         } else {
             current.compareModel
         }
@@ -553,7 +555,7 @@ class StudioViewModel(
     fun updateModel(model: StudioModelOption) {
         val current = _workspaceConfig.value
         val nextCompare = if (current.compareModel == model) {
-            StudioModelOption.entries.first { it != model }
+            StudioModelOption.entries.firstOrNull { it != model } ?: model
         } else {
             current.compareModel
         }
@@ -828,63 +830,6 @@ class StudioViewModel(
         _promptTokenCount.value = null
     }
 
-    fun startVoiceRecording(context: Context) {
-        if (_isRecordingAudio.value) return
-        stopVoiceDictation()
-        val controller = audioRecorderController ?: AudioRecorderController(context.applicationContext).also {
-            audioRecorderController = it
-        }
-        controller.startRecording()
-            .onSuccess {
-                _isRecordingAudio.value = true
-                _recordingSeconds.value = 0
-                recordingTimerJob?.cancel()
-                recordingTimerJob = viewModelScope.launch {
-                    while (_isRecordingAudio.value) {
-                        delay(1000L)
-                        _recordingSeconds.value += 1
-                    }
-                }
-            }
-            .onFailure { err ->
-                _isRecordingAudio.value = false
-                _snackbarMessage.value = err.localizedMessage ?: "Не удалось начать запись звука"
-            }
-    }
-
-    fun stopAndAttachVoiceRecording() {
-        if (!_isRecordingAudio.value) return
-        recordingTimerJob?.cancel()
-        _isRecordingAudio.value = false
-        _recordingSeconds.value = 0
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                audioRecorderController?.stopAndBuildAttachment()
-            } ?: return@launch
-            result.onSuccess { attachment ->
-                withContext(Dispatchers.IO) {
-                    LocalMediaCache.saveBinaryBytes(appContext, attachment.name, attachment.bytes)
-                }
-                refreshMediaCacheSize()
-                if (_pendingAttachments.value.size < 10) {
-                    _pendingAttachments.value = _pendingAttachments.value + attachment
-                    _promptTokenCount.value = null
-                } else {
-                    _snackbarMessage.value = "Достигнут лимит в 10 вложений"
-                }
-            }.onFailure { err ->
-                _snackbarMessage.value = err.localizedMessage ?: "Не удалось сохранить запись"
-            }
-        }
-    }
-
-    fun cancelVoiceRecording() {
-        recordingTimerJob?.cancel()
-        _isRecordingAudio.value = false
-        _recordingSeconds.value = 0
-        audioRecorderController?.stopAndCleanup()
-    }
-
     fun toggleVoiceDictation() {
         if (_isDictatingSpeech.value) {
             speechDictationController.stopListening()
@@ -892,7 +837,8 @@ class StudioViewModel(
             return
         }
         val basePrompt = _promptInput.value.trimEnd()
-        val languageTag = userPreferences.value.dictationLanguage.languageTag
+        val prefs = userPreferences.value
+        val languageTag = prefs.dictationLanguage.languageTag ?: prefs.appLanguage.bcp47Tag
         val started = speechDictationController.startListening(
             languageTag = languageTag,
             onPartialResult = { partial ->
@@ -919,9 +865,14 @@ class StudioViewModel(
     }
 
     fun toggleSpeakMessage(messageId: String, text: String) {
-        val speed = userPreferences.value.ttsSpeed
-        ttsController.toggleSpeak(messageId, text, speechRate = speed).onFailure { err ->
-            _snackbarMessage.value = err.localizedMessage ?: "Не удалось озвучить ответ"
+        val prefs = userPreferences.value
+        ttsController.toggleSpeak(
+            messageId = messageId,
+            rawText = text,
+            speechRate = prefs.ttsSpeed,
+            preferredLanguageTag = prefs.appLanguage.bcp47Tag
+        ).onFailure { err ->
+            _snackbarMessage.value = err.localizedMessage ?: "TTS unavailable"
         }
     }
 
@@ -933,12 +884,14 @@ class StudioViewModel(
         ) {
             _generationState.value = GenerationUiState.Idle
         }
-        _compareState.value?.let { cmp ->
-            if (cmp.left.isLoading || cmp.right.isLoading) {
-                _compareState.value = cmp.copy(
+        _compareState.update { cmp ->
+            if (cmp != null && (cmp.left.isLoading || cmp.right.isLoading)) {
+                cmp.copy(
                     left = cmp.left.copy(isLoading = false),
                     right = cmp.right.copy(isLoading = false)
                 )
+            } else {
+                cmp
             }
         }
     }
@@ -1187,7 +1140,7 @@ class StudioViewModel(
         val rightModel = if (config.compareModel != config.model) {
             config.compareModel
         } else {
-            StudioModelOption.entries.first { it != config.model }
+            StudioModelOption.entries.firstOrNull { it != config.model } ?: config.model
         }
 
         _compareState.value = CompareSessionState(
@@ -1212,40 +1165,47 @@ class StudioViewModel(
                     params = params,
                     allowFallback = false
                 ).collect { event ->
-                    val current = _compareState.value ?: return@collect
                     when (event) {
                         is StreamEvent.Chunk -> {
-                            val updatedSlot = (if (isLeft) current.left else current.right).copy(
-                                text = event.accumulatedText,
-                                thoughtsText = event.accumulatedThoughts,
-                                isLoading = true
-                            )
-                            _compareState.value = if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                            _compareState.update { current ->
+                                if (current == null || current.sessionId != sessionId) return@update current
+                                val updatedSlot = (if (isLeft) current.left else current.right).copy(
+                                    text = event.accumulatedText,
+                                    thoughtsText = event.accumulatedThoughts,
+                                    isLoading = true
+                                )
+                                if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                            }
                         }
                         is StreamEvent.Completed -> {
                             viewModelScope.launch {
                                 prefsRepository.recordAiUsage(targetModel.modelId, event.telemetry.tokenUsage)
                             }
-                            val updatedSlot = (if (isLeft) current.left else current.right).copy(
-                                text = event.fullText,
-                                thoughtsText = event.telemetry.thoughtsText,
-                                isLoading = false,
-                                telemetry = event.telemetry
-                            )
-                            _compareState.value = if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                            _compareState.update { current ->
+                                if (current == null || current.sessionId != sessionId) return@update current
+                                val updatedSlot = (if (isLeft) current.left else current.right).copy(
+                                    text = event.fullText,
+                                    thoughtsText = event.telemetry.thoughtsText,
+                                    isLoading = false,
+                                    telemetry = event.telemetry
+                                )
+                                if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                            }
                         }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val current = _compareState.value ?: return
                 val errText = geminiRepository.formatReadableAiError(e)
-                val updatedSlot = (if (isLeft) current.left else current.right).copy(
-                    isLoading = false,
-                    error = errText
-                )
-                _compareState.value = if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                _compareState.update { current ->
+                    if (current == null || current.sessionId != sessionId) return@update current
+                    val updatedSlot = (if (isLeft) current.left else current.right).copy(
+                        isLoading = false,
+                        error = errText
+                    )
+                    if (isLeft) current.copy(left = updatedSlot) else current.copy(right = updatedSlot)
+                }
             }
         }
 
@@ -1336,8 +1296,10 @@ class StudioViewModel(
 
         val lastModelMsg = messages.lastOrNull()?.takeIf { it.role == "model" }
         val priorMessages = if (lastModelMsg != null) messages.dropLast(1) else messages
-        val lastUserMsg = priorMessages.lastOrNull { it.role == "user" } ?: return
-        val historyBeforeTurn = priorMessages.dropLast(1)
+        val lastUserIndex = priorMessages.indexOfLast { it.role == "user" }
+        if (lastUserIndex < 0) return
+        val lastUserMsg = priorMessages[lastUserIndex]
+        val historyBeforeTurn = priorMessages.subList(0, lastUserIndex)
         val config = _workspaceConfig.value
         val prefs = userPreferences.value
 
@@ -1638,6 +1600,10 @@ class StudioViewModel(
         viewModelScope.launch { prefsRepository.setAmbientBlurEnabled(enabled) }
     }
 
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch { prefsRepository.setAppLanguage(language) }
+    }
+
     fun cycleDictationLanguage() {
         val next = userPreferences.value.dictationLanguage.next()
         viewModelScope.launch {
@@ -1712,28 +1678,74 @@ class StudioViewModel(
     fun buildSessionMarkdownExport(): String {
         val config = _workspaceConfig.value
         val messages = (activeMessagesState.value as? CloudUiState.Success)?.data.orEmpty()
-        return buildString {
-            appendLine("# AI Studio Session Export")
-            appendLine("- **Model:** ${config.model.displayName} (`${config.model.modelId}`)")
-            appendLine("- **Temperature:** ${config.temperature} | **Top-P:** ${config.topP} | **Max Tokens:** ${config.maxOutputTokens}")
-            if (config.systemInstruction.isNotBlank()) {
-                appendLine()
-                appendLine("## System Instruction")
-                appendLine(config.systemInstruction.trim())
-            }
-            appendLine()
-            appendLine("## Conversation")
-            for (msg in messages) {
-                val speaker = if (msg.role == "model") "Gemini (${msg.modelUsed.ifBlank { config.model.modelId }})" else "User"
-                appendLine()
-                appendLine("### $speaker")
-                if (msg.attachments.isNotEmpty()) {
-                    appendLine("_Attachments: ${msg.attachments.joinToString(", ") { it.name }}_")
-                }
-                appendLine(msg.text)
-            }
-        }.trim()
+        return formatSessionMarkdownExport(
+            modelDisplayName = config.model.displayName,
+            modelId = config.model.modelId,
+            temperature = config.temperature,
+            topP = config.topP,
+            maxOutputTokens = config.maxOutputTokens,
+            systemInstruction = config.systemInstruction,
+            messages = messages
+        )
     }
+
+    suspend fun buildSessionMarkdownExportFor(session: ChatSession): String? {
+        val messages = if (session.id == _activeSessionId.value) {
+            (activeMessagesState.value as? CloudUiState.Success)?.data
+        } else {
+            null
+        } ?: cloudRepository.getMessagesOnce(currentUserId, session.id)
+            .getOrElse { err ->
+                Log.w(TAG, "Failed to load session ${session.id} for export", err)
+                return null
+            }
+        val model = StudioModelOption.fromModelId(session.modelName)
+        val isCurrent = session.id == _activeSessionId.value
+        return formatSessionMarkdownExport(
+            modelDisplayName = model.displayName,
+            modelId = model.modelId,
+            temperature = session.temperature,
+            topP = if (isCurrent) _workspaceConfig.value.topP else null,
+            maxOutputTokens = if (isCurrent) _workspaceConfig.value.maxOutputTokens else null,
+            systemInstruction = session.systemInstruction,
+            messages = messages
+        )
+    }
+
+    private fun formatSessionMarkdownExport(
+        modelDisplayName: String,
+        modelId: String,
+        temperature: Double,
+        topP: Double?,
+        maxOutputTokens: Int?,
+        systemInstruction: String,
+        messages: List<ChatMessage>
+    ): String = buildString {
+        appendLine("# AI Studio Session Export")
+        appendLine("- **Model:** $modelDisplayName (`$modelId`)")
+        val paramsLine = buildList {
+            add("**Temperature:** $temperature")
+            if (topP != null) add("**Top-P:** $topP")
+            if (maxOutputTokens != null) add("**Max Tokens:** $maxOutputTokens")
+        }.joinToString(" | ")
+        appendLine("- $paramsLine")
+        if (systemInstruction.isNotBlank()) {
+            appendLine()
+            appendLine("## System Instruction")
+            appendLine(systemInstruction.trim())
+        }
+        appendLine()
+        appendLine("## Conversation")
+        for (msg in messages) {
+            val speaker = if (msg.role == "model") "Gemini (${msg.modelUsed.ifBlank { modelId }})" else "User"
+            appendLine()
+            appendLine("### $speaker")
+            if (msg.attachments.isNotEmpty()) {
+                appendLine("_Attachments: ${msg.attachments.joinToString(", ") { it.name }}_")
+            }
+            appendLine(msg.text)
+        }
+    }.trim()
 
     private suspend fun loadCachedAttachmentsForMessage(message: ChatMessage): List<PendingAttachment> =
         withContext(Dispatchers.IO) {
@@ -1773,8 +1785,6 @@ class StudioViewModel(
     override fun onCleared() {
         super.onCleared()
         persistSettingsJob?.cancel()
-        recordingTimerJob?.cancel()
-        audioRecorderController?.stopAndCleanup()
         speechDictationController.stopAndDestroy()
         ttsController.shutdown()
     }

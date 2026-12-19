@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Studio</string>
+    <string name="auth_subtitle">Mobile Gemini prompt &amp; multimodal workspace</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+    <string name="auth_sync_hint">Chats, system instructions, and presets sync securely with your Google Account.</string>
+    <string name="new_chat">New chat</string>
+    <string name="run_settings">Run settings</string>
+    <string name="system_instructions">System instruction</string>
+    <string name="system_instructions_hint">Define model persona, tone, or output format…</string>
+    <string name="prompt_placeholder">Enter a prompt or attach an image, document, or audio…</string>
+    <string name="history_title">History</string>
+    <string name="presets_title">Presets</string>
+    <string name="save_preset">Save as preset</string>
+    <string name="attach_photo">Photo</string>
+    <string name="attach_document">Document</string>
+    <string name="attach_audio">Audio file</string>
+    <string name="record_voice">Voice dictation</string>
+    <string name="stop_recording">Stop dictation</string>
+    <string name="sign_out">Sign out</string>
+</resources>

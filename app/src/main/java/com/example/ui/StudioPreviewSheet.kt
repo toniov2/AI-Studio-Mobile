@@ -97,7 +97,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.media.LocalMediaCache
 import com.example.model.ChatMessage
+import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
+import com.example.ui.theme.ExpressiveMorphButton
 import com.example.ui.theme.GeminiCyan
 import com.example.ui.theme.GeminiEmerald
 import com.example.ui.theme.GeminiPulseDot
@@ -105,6 +107,7 @@ import com.example.ui.theme.GeminiSapphire
 import com.example.ui.theme.StudioCodeTextStyle
 import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.expressivePress
+import com.example.ui.theme.neighborBounce
 import com.example.ui.theme.rememberGeminiAuroraBrush
 import kotlinx.coroutines.delay
 
@@ -243,7 +246,7 @@ object PreviewArtifactExtractor {
 
     fun extractLatestFromMessages(messages: List<ChatMessage>): PreviewArtifact? {
         for (msg in messages.asReversed()) {
-            if (msg.role != "model" && msg.text.isBlank()) continue
+            if (msg.role != "model" || msg.text.isBlank()) continue
             val blocks = parseMarkdownBlocks(msg.text).filterIsInstance<MarkdownBlock.Code>()
             if (blocks.isEmpty()) continue
 
@@ -438,11 +441,11 @@ object PreviewArtifactExtractor {
     }
 }
 
-private enum class StudioPreviewTab(val label: String) {
-    PROJECT("Превью проекта"),
-    FILES("Файлы"),
-    LIVE_WEB("Live Превью"),
-    SOURCE("Код")
+private enum class StudioPreviewTab {
+    PROJECT,
+    FILES,
+    LIVE_WEB,
+    SOURCE
 }
 
 private enum class PreviewViewport {
@@ -460,8 +463,10 @@ fun StudioProjectPreviewSheet(
     explicitArtifact: PreviewArtifact?,
     onGenerateHtmlDemo: () -> Unit,
     onCopyMessage: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    blurEnabled: Boolean = true
 ) {
+    val strings = com.example.ui.i18n.LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val extractedArtifact = remember(messages) { PreviewArtifactExtractor.extractLatestFromMessages(messages) }
     val projectFiles = remember(messages) { PreviewArtifactExtractor.extractProjectFiles(messages) }
@@ -482,6 +487,8 @@ fun StudioProjectPreviewSheet(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
+    val headerBounce = com.example.ui.theme.rememberNeighborBounceState()
+    val tabBounce = com.example.ui.theme.rememberNeighborBounceState()
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -498,7 +505,7 @@ fun StudioProjectPreviewSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f)
+                .fillMaxHeight(0.89f)
                 .navigationBarsPadding()
         ) {
             // Google AI Studio Preview Chrome Header
@@ -509,41 +516,49 @@ fun StudioProjectPreviewSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            GeminiPulseDot(color = GeminiEmerald, size = 7.dp)
-                            Text(
-                                text = "AI Studio Preview",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                GeminiPulseDot(color = GeminiEmerald, size = 7.dp)
+                                Text(
+                                    text = strings.previewSheetTitle,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
+                        com.example.ui.theme.ExpressiveBetaBadge(label = strings.betaBadgeShort)
                     }
                     Text(
-                        text = projectTitle.ifBlank { "Новый проект" },
+                        text = projectTitle.ifBlank { strings.newChat },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp)
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((-4).dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
                         onClick = {
@@ -555,6 +570,7 @@ fun StudioProjectPreviewSheet(
                         },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .neighborBounce(headerBounce, 0)
                             .testTag("preview_viewport_toggle")
                     ) {
                         Icon(
@@ -563,7 +579,11 @@ fun StudioProjectPreviewSheet(
                             } else {
                                 Icons.Outlined.DesktopWindows
                             },
-                            contentDescription = "Переключить размер экрана превью",
+                            contentDescription = if (viewport == PreviewViewport.MOBILE) {
+                                strings.previewMobileLabel
+                            } else {
+                                strings.previewDesktopLabel
+                            },
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -572,11 +592,12 @@ fun StudioProjectPreviewSheet(
                             onClick = { reloadNonce++ },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
+                                .neighborBounce(headerBounce, 1)
                                 .testTag("preview_reload_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
-                                contentDescription = "Перезагрузить превью"
+                                contentDescription = strings.previewReloadDesc
                             )
                         }
                     }
@@ -584,24 +605,22 @@ fun StudioProjectPreviewSheet(
                         onClick = onDismiss,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .neighborBounce(headerBounce, if (activeTab == StudioPreviewTab.LIVE_WEB && activeArtifact != null) 2 else 1)
                             .testTag("preview_close_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Закрыть превью"
+                            contentDescription = strings.close
                         )
                     }
                 }
             }
 
-            // Segmented Google AI Studio Switcher: [Превью проекта | Файлы | Live Превью | Код]
-            Row(
+            // Frosted Capsule Switcher with PixelPlay neighbor wave & preserved testTags
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 val visibleTabs = buildList {
                     add(StudioPreviewTab.PROJECT)
@@ -613,67 +632,78 @@ fun StudioProjectPreviewSheet(
                         add(StudioPreviewTab.SOURCE)
                     }
                 }
-                visibleTabs.forEach { tab ->
-                    val selected = activeTab == tab
-                    val bg by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        animationSpec = StudioMotion.snappySpring(),
-                        label = "previewTabBg"
-                    )
-                    val fg by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = StudioMotion.snappySpring(),
-                        label = "previewTabFg"
-                    )
-                    val tabTitle = if (tab == StudioPreviewTab.FILES) {
-                        "Файлы (${projectFiles.size})"
-                    } else {
-                        tab.label
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = bg,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .expressivePress()
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { activeTab = tab }
-                            .testTag("preview_tab_${tab.name.lowercase()}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    visibleTabs.forEachIndexed { idx, tab ->
+                        val selected = activeTab == tab
+                        val bg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            animationSpec = StudioMotion.snappySpring(),
+                            label = "previewTabBg"
+                        )
+                        val fg by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = StudioMotion.snappySpring(),
+                            label = "previewTabFg"
+                        )
+                        val tabTitle = when (tab) {
+                            StudioPreviewTab.PROJECT -> strings.previewLabel
+                            StudioPreviewTab.FILES -> "${strings.previewFilesTab} (${projectFiles.size})"
+                            StudioPreviewTab.LIVE_WEB -> strings.previewLiveTab
+                            StudioPreviewTab.SOURCE -> "Source"
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = bg,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .neighborBounce(tabBounce, idx)
+                                .clip(CircleShape)
+                                .clickable { activeTab = tab }
+                                .testTag("preview_tab_${tab.name.lowercase()}")
                         ) {
-                            Icon(
-                                imageVector = when (tab) {
-                                    StudioPreviewTab.PROJECT -> Icons.Outlined.AutoAwesome
-                                    StudioPreviewTab.FILES -> Icons.Outlined.FolderOpen
-                                    StudioPreviewTab.LIVE_WEB -> Icons.Outlined.Visibility
-                                    StudioPreviewTab.SOURCE -> Icons.Outlined.Code
-                                },
-                                contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = tabTitle,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = fg
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = when (tab) {
+                                        StudioPreviewTab.PROJECT -> Icons.Outlined.AutoAwesome
+                                        StudioPreviewTab.FILES -> Icons.Outlined.FolderOpen
+                                        StudioPreviewTab.LIVE_WEB -> Icons.Outlined.Visibility
+                                        StudioPreviewTab.SOURCE -> Icons.Outlined.Code
+                                    },
+                                    contentDescription = null,
+                                    tint = fg,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = tabTitle,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = fg
+                                )
+                            }
                         }
                     }
                 }
@@ -681,7 +711,7 @@ fun StudioProjectPreviewSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Responsive Viewport Container with Google AI Studio URL Address Bar
+            // Responsive Viewport Container with Frosted Browser Toolbar
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -702,7 +732,7 @@ fun StudioProjectPreviewSheet(
                 val auroraBrush = rememberGeminiAuroraBrush(active = true, alpha = 0.55f)
 
                 Surface(
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.background,
                     border = BorderStroke(
                         width = if (viewport == PreviewViewport.MOBILE) 1.5.dp else 1.dp,
@@ -712,45 +742,59 @@ fun StudioProjectPreviewSheet(
                     modifier = Modifier
                         .width(targetWidth)
                         .fillMaxHeight()
+                        .clip(RoundedCornerShape(24.dp))
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Browser / Device Preview Top Bar
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5F57)))
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFEBC2E)))
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF28C840)))
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = if (activeTab == StudioPreviewTab.LIVE_WEB && activeArtifact != null) {
-                                        "https://aistudio.preview/${activeArtifact.language}-live"
-                                    } else {
-                                        "https://aistudio.google.com/app/project"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                            Text(
-                                text = if (viewport == PreviewViewport.MOBILE) "360dp" else "100%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                        // Frosted Browser / Device Preview Top Bar
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            com.example.ui.theme.StudioFrostedChromeBackdrop(
+                                enabled = blurEnabled,
+                                baseColor = MaterialTheme.colorScheme.surfaceContainer,
+                                style = com.example.ui.theme.FrostedSurfaceStyle.FLOATING_PILL,
+                                modifier = Modifier.matchParentSize()
                             )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5F57)))
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFEBC2E)))
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF28C840)))
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.9f),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (activeTab == StudioPreviewTab.LIVE_WEB && activeArtifact != null) {
+                                            "https://aistudio.preview/${activeArtifact.language}-live"
+                                        } else {
+                                            "https://aistudio.google.com/app/project"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                ) {
+                                    Text(
+                                        text = if (viewport == PreviewViewport.MOBILE) strings.previewMobileLabel else strings.previewDesktopLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -775,6 +819,7 @@ fun StudioProjectPreviewSheet(
                                         fewShotCount = fewShotCount,
                                         hasWebArtifact = activeArtifact != null,
                                         projectFilesCount = projectFiles.size,
+                                        blurEnabled = blurEnabled,
                                         onOpenFiles = { activeTab = StudioPreviewTab.FILES },
                                         onOpenWebArtifact = { activeTab = StudioPreviewTab.LIVE_WEB },
                                         onGenerateHtmlDemo = {
@@ -813,10 +858,11 @@ fun StudioProjectPreviewSheet(
                                                         border = BorderStroke(
                                                             1.dp,
                                                             if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                                        )
+                                                        ),
+                                                        modifier = Modifier.expressivePress()
                                                     ) {
                                                         Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                                             verticalAlignment = Alignment.CenterVertically,
                                                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                                                         ) {
@@ -837,72 +883,114 @@ fun StudioProjectPreviewSheet(
                                                 }
                                             }
 
-                                            Row(
+                                            Column(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "${selectedFile.path} · ${selectedFile.content.lines().size} стр.",
+                                                    text = "${selectedFile.path} · ${selectedFile.content.lines().size}",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.primary,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    OutlinedButton(
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Surface(
                                                         onClick = {
                                                             clipboard.setText(AnnotatedString(selectedFile.content))
-                                                            onCopyMessage("Скопирован файл ${selectedFile.path}")
-                                                        }
+                                                            onCopyMessage("${strings.copied}: ${selectedFile.path}")
+                                                        },
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .expressivePress()
                                                     ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.ContentCopy,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(15.dp)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text("Файл")
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.ContentCopy,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                            Text(
+                                                                text = strings.copy,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
+                                                        }
                                                     }
-                                                    OutlinedButton(
+                                                    Surface(
                                                         onClick = {
                                                             val bundle = PreviewArtifactExtractor.formatProjectBundleText(projectFiles)
                                                             runCatching {
                                                                 val intent = LocalMediaCache.createTextShareIntent(
-                                                                    subject = "${projectTitle.ifBlank { "AI Studio App" }} (${projectFiles.size} files)",
+                                                                    subject = "${projectTitle.ifBlank { "AI Studio App" }} (${projectFiles.size})",
                                                                     content = bundle
                                                                 )
-                                                                context.startActivity(Intent.createChooser(intent, "Экспорт проекта"))
+                                                                context.startActivity(Intent.createChooser(intent, strings.previewShareBundle))
                                                             }.onFailure {
                                                                 clipboard.setText(AnnotatedString(bundle))
-                                                                onCopyMessage("Весь проект (${projectFiles.size} файлов) скопирован")
+                                                                onCopyMessage(strings.copied)
                                                             }
-                                                        }
+                                                        },
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .expressivePress()
                                                     ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Share,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(15.dp)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        Text("Весь проект")
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Share,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                            Text(
+                                                                text = strings.previewShareBundle,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
 
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .fillMaxWidth()
-                                                    .verticalScroll(rememberScrollState())
-                                                    .horizontalScroll(rememberScrollState())
+                                            com.example.ui.theme.ExpressiveFrostedSectionCard(
+                                                blurEnabled = blurEnabled,
+                                                style = com.example.ui.theme.FrostedSurfaceStyle.GLASS_CARD,
+                                                shape = RoundedCornerShape(18.dp),
+                                                modifier = Modifier.weight(1f)
                                             ) {
-                                                Text(
-                                                    text = selectedFile.content,
-                                                    style = StudioCodeTextStyle,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .verticalScroll(rememberScrollState())
+                                                        .horizontalScroll(rememberScrollState())
+                                                ) {
+                                                    Text(
+                                                        text = selectedFile.content,
+                                                        style = StudioCodeTextStyle,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -932,44 +1020,52 @@ fun StudioProjectPreviewSheet(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "${activeArtifact.language.uppercase()} · ${activeArtifact.rawCode.lines().size} строк",
+                                                    text = "${activeArtifact.language.uppercase()} · ${activeArtifact.rawCode.lines().size}",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
                                                 Surface(
-                                                    shape = MaterialTheme.shapes.small,
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    onClick = {
+                                                        clipboard.setText(AnnotatedString(activeArtifact.rawCode))
+                                                        copied = true
+                                                        onCopyMessage(strings.copied)
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
                                                     modifier = Modifier
                                                         .minimumInteractiveComponentSize()
-                                                        .clip(MaterialTheme.shapes.small)
-                                                        .clickable {
-                                                            clipboard.setText(AnnotatedString(activeArtifact.rawCode))
-                                                            copied = true
-                                                            onCopyMessage("Код скопирован")
-                                                        }
+                                                        .expressivePress()
                                                 ) {
                                                     Row(
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
                                                         Icon(
                                                             imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                                            contentDescription = "Копировать код",
+                                                            contentDescription = strings.copy,
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                             modifier = Modifier.size(15.dp)
                                                         )
                                                         Text(
-                                                            text = if (copied) "Скопировано" else "Копировать",
-                                                            style = MaterialTheme.typography.labelSmall
+                                                            text = if (copied) strings.copied else strings.copy,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                                         )
                                                     }
                                                 }
                                             }
-                                            Text(
-                                                text = activeArtifact.rawCode,
-                                                style = StudioCodeTextStyle,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                            ) {
+                                                Text(
+                                                    text = activeArtifact.rawCode,
+                                                    style = StudioCodeTextStyle,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -991,10 +1087,12 @@ private fun ProjectShowcasePreviewPane(
     fewShotCount: Int,
     hasWebArtifact: Boolean,
     projectFilesCount: Int,
+    blurEnabled: Boolean,
     onOpenFiles: () -> Unit,
     onOpenWebArtifact: () -> Unit,
     onGenerateHtmlDemo: () -> Unit
 ) {
+    val strings = com.example.ui.i18n.LocalStudioStrings.current
     val lastModelReply = messages.lastOrNull { it.role == "model" }
     val userTurns = messages.count { it.role == "user" }
     val modelTurns = messages.count { it.role == "model" }
@@ -1008,7 +1106,7 @@ private fun ProjectShowcasePreviewPane(
     ) {
         // Hero Showcase Banner
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
@@ -1020,7 +1118,7 @@ private fun ProjectShowcasePreviewPane(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_studio_hero),
-                    contentDescription = "Превью рабочего пространства AI Studio",
+                    contentDescription = strings.previewSheetTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1036,7 +1134,7 @@ private fun ProjectShowcasePreviewPane(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = com.example.ui.theme.ExpressiveShapes.Squircle,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
                             modifier = Modifier.size(44.dp)
                         ) {
@@ -1049,21 +1147,24 @@ private fun ProjectShowcasePreviewPane(
                         }
                         Column {
                             Text(
-                                text = projectTitle.ifBlank { "AI Studio Mobile" },
+                                text = projectTitle.ifBlank { strings.authAppTitle },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val modeLabel = strings.runModeLabel(workspaceConfig.runMode)
                             val subtitle = if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
-                                "${workspaceConfig.model.displayName} · ${workspaceConfig.runMode.label} (${workspaceConfig.appPlatform.label})"
+                                "${workspaceConfig.model.displayName} · $modeLabel (${workspaceConfig.appPlatform.label})"
                             } else {
-                                "${workspaceConfig.model.displayName} · ${workspaceConfig.runMode.label}"
+                                "${workspaceConfig.model.displayName} · $modeLabel"
                             }
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = GeminiCyan
+                                color = GeminiCyan,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1077,76 +1178,62 @@ private fun ProjectShowcasePreviewPane(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
-                PreviewMetricPill("Стек: ${workspaceConfig.appPlatform.label}", GeminiCyan)
+                PreviewMetricPill("${strings.appTemplateLabel}: ${workspaceConfig.appPlatform.label}", GeminiCyan)
             }
             if (projectFilesCount > 0) {
-                PreviewMetricPill("Файлы: $projectFilesCount", GeminiEmerald)
+                PreviewMetricPill("${strings.previewFilesTab}: $projectFilesCount", GeminiEmerald)
             }
-            PreviewMetricPill("Thinking: ${workspaceConfig.thinkingLevel.label}", GeminiSapphire)
+            PreviewMetricPill("Thinking: ${strings.thinkingLabel(workspaceConfig.thinkingLevel)}", GeminiSapphire)
             PreviewMetricPill("Temp: ${workspaceConfig.temperature}", GeminiCyan)
-            PreviewMetricPill("Реплики: $userTurns / $modelTurns", GeminiEmerald)
+            PreviewMetricPill("$userTurns / $modelTurns", GeminiEmerald)
             if (fewShotCount > 0) {
                 PreviewMetricPill("Few-Shot: $fewShotCount", MaterialTheme.colorScheme.primary)
             }
             if (workspaceConfig.enableGoogleSearch) {
-                PreviewToolPill(Icons.Outlined.Search, "Google Search")
+                PreviewToolPill(Icons.Outlined.Search, strings.toolSearchLabel)
             }
             if (workspaceConfig.enableUrlContext) {
-                PreviewToolPill(Icons.Outlined.Link, "URL Context")
+                PreviewToolPill(Icons.Outlined.Link, strings.toolUrlLabel)
             }
             if (workspaceConfig.enableCodeExecution) {
-                PreviewToolPill(Icons.Outlined.Terminal, "Python Sandbox")
+                PreviewToolPill(Icons.Outlined.Terminal, strings.toolPythonLabel)
             }
             if (workspaceConfig.enableFunctionCalling) {
-                PreviewToolPill(Icons.Outlined.Functions, "Function Calling")
+                PreviewToolPill(Icons.Outlined.Functions, strings.toolFunctionsLabel)
             }
         }
 
         if (workspaceConfig.systemInstruction.isNotBlank()) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+            com.example.ui.theme.ExpressiveFrostedSectionCard(
+                blurEnabled = blurEnabled,
+                style = com.example.ui.theme.FrostedSurfaceStyle.GLASS_CARD
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "SYSTEM INSTRUCTION",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = workspaceConfig.systemInstruction,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = strings.systemBannerPrefix,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = workspaceConfig.systemInstruction,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
         if (lastModelReply != null) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+            com.example.ui.theme.ExpressiveFrostedSectionCard(
+                blurEnabled = blurEnabled,
+                style = com.example.ui.theme.FrostedSurfaceStyle.GLASS_CARD
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "ПОСЛЕДНИЙ ВЫВОД МОДЕЛИ",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    StudioMarkdownContent(markdown = lastModelReply.text.take(1600))
-                }
+                Text(
+                    text = StudioModelOption.shortLabelForAny(lastModelReply.modelUsed.ifBlank { null }),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                StudioMarkdownContent(markdown = lastModelReply.text.take(1600))
             }
         }
 
@@ -1155,25 +1242,42 @@ private fun ProjectShowcasePreviewPane(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (projectFilesCount > 0) {
-                OutlinedButton(
+                Surface(
                     onClick = onOpenFiles,
-                    modifier = Modifier.weight(1f)
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .expressivePress()
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Файлы ($projectFilesCount)")
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${strings.previewFilesTab} ($projectFilesCount)",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             if (hasWebArtifact) {
-                Button(
+                ExpressiveMorphButton(
                     onClick = onOpenWebArtifact,
                     modifier = Modifier
                         .weight(1f)
-                        .expressivePress()
+                        .height(48.dp)
                         .testTag("preview_open_html_button")
                 ) {
                     Icon(
@@ -1182,14 +1286,18 @@ private fun ProjectShowcasePreviewPane(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Live Превью")
+                    Text(
+                        text = strings.openPreviewButton,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             } else if (projectFilesCount == 0) {
-                Button(
+                ExpressiveMorphButton(
                     onClick = onGenerateHtmlDemo,
                     modifier = Modifier
                         .weight(1f)
-                        .expressivePress()
+                        .height(48.dp)
                         .testTag("preview_generate_html_demo_button")
                 ) {
                     Icon(
@@ -1199,11 +1307,13 @@ private fun ProjectShowcasePreviewPane(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
-                            "Создать ${workspaceConfig.appPlatform.label}-проект"
+                        text = if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
+                            "${workspaceConfig.appPlatform.label} • ${strings.openPreviewButton}"
                         } else {
-                            "Создать интерактивное превью"
-                        }
+                            strings.openPreviewButton
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1214,12 +1324,12 @@ private fun ProjectShowcasePreviewPane(
 @Composable
 private fun PreviewMetricPill(text: String, dotColor: Color) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1244,11 +1354,11 @@ private fun PreviewToolPill(
     label: String
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -1274,44 +1384,90 @@ private fun SandboxedHtmlPreview(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = false
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    @Suppress("DEPRECATION")
-                    allowFileAccessFromFileURLs = false
-                    @Suppress("DEPRECATION")
-                    allowUniversalAccessFromFileURLs = false
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    loadWithOverviewMode = true
-                    useWideViewPort = true
-                    builtInZoomControls = true
-                    displayZoomControls = false
+    var loadProgress by remember { mutableIntStateOf(100) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.let { view ->
+                runCatching {
+                    view.stopLoading()
+                    view.webChromeClient = null
+                    view.clearHistory()
+                    view.loadUrl("about:blank")
+                    view.removeAllViews()
+                    view.destroy()
                 }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): Boolean {
-                        val url = request?.url?.toString().orEmpty()
-                        if (url.startsWith("https://")) {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        }
-                        return true
-                    }
-                }
-                loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
             }
-        },
-        update = { webView ->
-            webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-        },
-        modifier = modifier
-    )
+            webViewRef = null
+        }
+    }
+
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        @Suppress("DEPRECATION")
+                        allowFileAccessFromFileURLs = false
+                        @Suppress("DEPRECATION")
+                        allowUniversalAccessFromFileURLs = false
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        loadWithOverviewMode = true
+                        useWideViewPort = true
+                        builtInZoomControls = true
+                        displayZoomControls = false
+                    }
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            loadProgress = newProgress.coerceIn(0, 100)
+                        }
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val url = request?.url?.toString().orEmpty()
+                            if (url.startsWith("https://")) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
+                            }
+                            return true
+                        }
+                    }
+                    tag = html
+                    loadProgress = 15
+                    loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                    webViewRef = this
+                }
+            },
+            update = { webView ->
+                webViewRef = webView
+                if (webView.tag != html) {
+                    webView.tag = html
+                    loadProgress = 15
+                    webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (loadProgress in 1..99) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { loadProgress / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .height(2.5.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.Transparent
+            )
+        }
+    }
 }

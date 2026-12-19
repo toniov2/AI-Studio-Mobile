@@ -271,14 +271,16 @@ class StudioCloudRepository(
                 "attachments" to safeAttachments,
                 "createdAt" to FieldValue.serverTimestamp()
             )
-            msgRef.set(msgPayload).await()
-
-            sessionRef.update(
+            val batch = db.batch()
+            batch.set(msgRef, msgPayload)
+            batch.update(
+                sessionRef,
                 mapOf(
                     "messageCount" to FieldValue.increment(1L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            batch.commit().await()
 
             Result.success(msgRef.id)
         } catch (e: CancellationException) {

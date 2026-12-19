@@ -14,6 +14,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.BuildConfig
@@ -23,8 +24,10 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
@@ -242,7 +245,7 @@ fun onGoogleSignInClicked(
                 }
             }
 
-            if (credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val signedIn = completeFirebaseSignIn(credential)
                 if (signedIn) {
                     onAuthSuccess()
@@ -263,11 +266,20 @@ fun onGoogleSignInClicked(
                 "Вход отклонен сервисом Google: $detail. Проверьте SHA-1 в «Диагностике входа»."
             }
             onAuthCancelled(notice)
+        } catch (e: TimeoutCancellationException) {
+            Log.w(TAG, "Interactive Google Sign-In timed out", e)
+            onAuthError("Время ожидания ответа от Google истекло. Проверьте интернет-соединение и повторите попытку.")
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GoogleIdTokenParsingException) {
+            Log.e(TAG, "Invalid Google ID token payload", e)
+            onAuthError("Получен некорректный токен Google ID. Обновите Google Play Сервисы и повторите вход.")
+        } catch (e: FirebaseNetworkException) {
+            Log.e(TAG, "Firebase network error during sign-in", e)
+            onAuthError("Нет связи с серверами Firebase. Проверьте интернет-соединение или VPN и попробуйте снова.")
         } catch (e: FirebaseAuthException) {
             Log.e(TAG, "Firebase Auth sign-in failed: ${e.errorCode}", e)
-            onAuthError("Ошибка Firebase Auth (${e.errorCode}): ${e.localizedMessage ?: "не удалось войти"}")
+            onAuthError(formatFirebaseAuthError(e))
         } catch (e: Throwable) {
             Log.e(TAG, "Google Sign-In failed", e)
             onAuthError(formatReadableAuthError(e, context))
@@ -304,7 +316,7 @@ fun switchOrAddGoogleAccount(
                     throw primaryErr
                 }
             }
-            if (credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val ok = completeFirebaseSignIn(credential)
                 if (ok) {
                     onSwitchSuccess(Firebase.auth.currentUser)
@@ -316,14 +328,28 @@ fun switchOrAddGoogleAccount(
             }
         } catch (_: GetCredentialCancellationException) {
             onSwitchCancelled()
+        } catch (e: TimeoutCancellationException) {
+            Log.w(TAG, "Account switch timed out", e)
+            onSwitchError("Время ожидания выбора аккаунта истекло. Попробуйте ещё раз.")
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GoogleIdTokenParsingException) {
+            Log.e(TAG, "Invalid Google ID token during switch", e)
+            onSwitchError("Получен некорректный токен Google ID. Обновите Google Play Сервисы.")
+        } catch (e: FirebaseNetworkException) {
+            Log.e(TAG, "Network error during account switch", e)
+            onSwitchError("Нет подключения к сети для переключения аккаунта.")
+        } catch (e: FirebaseAuthException) {
+            Log.e(TAG, "Firebase Auth switch failed: ${e.errorCode}", e)
+            onSwitchError(formatFirebaseAuthError(e))
         } catch (e: Throwable) {
             Log.e(TAG, "Account switch failed", e)
             onSwitchError(formatReadableAuthError(e, context))
         }
     }
 }
+
+private const val INTERACTIVE_CREDENTIAL_TIMEOUT_MS = 60_000L
 
 private suspend fun requestViaSignInWithGoogle(
     hostContext: Context,
@@ -334,7 +360,9 @@ private suspend fun requestViaSignInWithGoogle(
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
-    return credentialManager.getCredential(hostContext, request).credential
+    return withTimeout(INTERACTIVE_CREDENTIAL_TIMEOUT_MS) {
+        credentialManager.getCredential(hostContext, request).credential
+    }
 }
 
 private suspend fun requestViaGoogleIdSheet(
@@ -350,14 +378,17 @@ private suspend fun requestViaGoogleIdSheet(
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
         .build()
-    return credentialManager.getCredential(hostContext, request).credential
+    return withTimeout(INTERACTIVE_CREDENTIAL_TIMEOUT_MS) {
+        credentialManager.getCredential(hostContext, request).credential
+    }
 }
 
 private fun shouldTryGoogleIdFallback(e: Exception): Boolean {
     return e is NoCredentialException ||
         e is GetCredentialUnsupportedException ||
         e is GetCredentialProviderConfigurationException ||
-        e is GetCredentialCustomException
+        e is GetCredentialCustomException ||
+        e is GetCredentialUnknownException
 }
 
 private suspend fun completeFirebaseSignIn(credential: Credential): Boolean {
@@ -370,19 +401,57 @@ private suspend fun completeFirebaseSignIn(credential: Credential): Boolean {
     return result.user != null || Firebase.auth.currentUser != null
 }
 
+private fun formatFirebaseAuthError(e: FirebaseAuthException): String {
+    return when (e.errorCode) {
+        "ERROR_USER_DISABLED" ->
+            "Этот Google-аккаунт отключён администратором проекта Firebase."
+        "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" ->
+            "Аккаунт с этим email уже привязан к другому способу входа."
+        "ERROR_INVALID_CREDENTIAL", "ERROR_CREDENTIAL_ALREADY_IN_USE" ->
+            "Срок действия учётных данных Google истёк. Нажмите «Войти через Google» ещё раз."
+        "ERROR_NETWORK_REQUEST_FAILED" ->
+            "Ошибка сети при подключении к Firebase Auth. Проверьте интернет или VPN."
+        "ERROR_OPERATION_NOT_ALLOWED" ->
+            "Вход через Google отключён в настройках Firebase Authentication."
+        "ERROR_TOO_MANY_REQUESTS" ->
+            "Слишком много попыток входа подряд. Подождите немного и повторите."
+        else ->
+            "Ошибка Firebase Auth (${e.errorCode}): ${e.localizedMessage ?: "не удалось войти"}"
+    }
+}
+
 private fun formatReadableAuthError(e: Throwable, context: Context): String {
     val raw = e.localizedMessage ?: e.message ?: e::class.java.simpleName
     val diag = collectAuthDiagnostics(context)
+    val isOAuthConfigError = raw.contains("28444") ||
+        raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+        raw.contains("10:") ||
+        raw.contains("reauth failed", ignoreCase = true)
+    val shaHint = if (diag.isDebugBuild && !diag.sha1MatchesDebugKeystore) {
+        " (SHA-1 APK ${diag.appSha1} ≠ $EXPECTED_DEBUG_SHA1 — проверьте DEBUG_KEYSTORE_BASE64)."
+    } else ""
+
     return when {
-        !diag.sha1MatchesDebugKeystore ->
-            "Несовпадение подписи APK (SHA-1). Текущий SHA-1: ${diag.appSha1}. Ожидается: $EXPECTED_DEBUG_SHA1. Проверьте, что debug.keystore.base64 загружен на GitHub."
-        raw.contains("28444") || raw.contains("DEVELOPER_ERROR", ignoreCase = true) ->
-            "Ошибка конфигурации OAuth / SHA-1 в Google Cloud (код 28444): $raw. Откройте «Диагностику входа»."
+        e is FirebaseNetworkException ||
+            raw.contains("network", ignoreCase = true) ||
+            raw.contains("Unable to resolve host", ignoreCase = true) ->
+            "Нет связи с серверами Google / Firebase. Проверьте интернет-соединение и попробуйте снова."
+        e is TimeoutCancellationException ->
+            "Превышено время ожидания ответа Google Sign-In. Повторите попытку."
+        !diag.playServicesAvailable ->
+            "Google Play Сервисы недоступны или требуют обновления: ${diag.playServicesStatusText}."
         e is NoCredentialException ->
-            "На устройстве не найден активный Google-аккаунт или отключены подсказки входа Google."
+            "На устройстве не найден активный Google-аккаунт или отключены подсказки входа Google.$shaHint"
         e is GetCredentialProviderConfigurationException ->
             "Google Play Services не отвечает для Credential Manager. Обновите Google Play Сервисы на устройстве."
-        else -> "Не удалось войти через Google (${e::class.java.simpleName}): $raw"
+        e is GetCredentialUnknownException ->
+            "Сервис входа Google вернул временную ошибку ($raw). Попробуйте «Google ID Fallback» или перезагрузите устройство.$shaHint"
+        isOAuthConfigError ->
+            "Ошибка конфигурации OAuth / SHA-1 в Google Cloud: $raw.$shaHint Откройте «Диагностику входа»."
+        !diag.sha1MatchesDebugKeystore && diag.isDebugBuild ->
+            "Несовпадение подписи APK (SHA-1): ${diag.appSha1}. Ожидается: $EXPECTED_DEBUG_SHA1. Проверьте, что DEBUG_KEYSTORE_BASE64 добавлен в GitHub Secrets. ($raw)"
+        else ->
+            "Не удалось войти через Google (${e::class.java.simpleName}): $raw"
     }
 }
 
