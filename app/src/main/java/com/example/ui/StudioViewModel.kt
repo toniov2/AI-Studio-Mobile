@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -77,12 +78,14 @@ import java.util.UUID
 
 private const val TAG = "StudioViewModel"
 
+@Immutable
 sealed interface CloudUiState<out T> {
     data object Loading : CloudUiState<Nothing>
     data class Success<T>(val data: T) : CloudUiState<T>
     data class Error(val message: String) : CloudUiState<Nothing>
 }
 
+@Immutable
 sealed interface GenerationUiState {
     data object Idle : GenerationUiState
     data class Thinking(val modelId: String) : GenerationUiState
@@ -94,6 +97,7 @@ sealed interface GenerationUiState {
     data class Error(val message: String) : GenerationUiState
 }
 
+@Immutable
 data class CompareCandidateState(
     val slotLabel: String,
     val model: StudioModelOption,
@@ -104,6 +108,7 @@ data class CompareCandidateState(
     val telemetry: MessageTelemetry? = null
 )
 
+@Immutable
 data class CompareSessionState(
     val sessionId: String,
     val promptText: String,
@@ -112,6 +117,7 @@ data class CompareSessionState(
     val winnerChosen: Boolean = false
 )
 
+@Immutable
 data class StudioWorkspaceConfig(
     val model: StudioModelOption = StudioModelOption.GEMINI_4_HYDROGEN,
     val compareModel: StudioModelOption = StudioModelOption.GEMINI_3_5_FLASH_LITE,
@@ -376,6 +382,8 @@ class StudioViewModel(
         _promptInput.value = ""
         _previousDraftBeforeEnhance.value = null
         _pendingAttachments.value = emptyList()
+        lastRetryableAttachments = emptyList()
+        lastRetryablePrompt = ""
         _generationState.value = GenerationUiState.Idle
         _compareState.value = null
         _promptTokenCount.value = null
@@ -908,6 +916,15 @@ class StudioViewModel(
         )
     }
 
+    fun sendAutoFixPrompt(fixPrompt: String) {
+        if (fixPrompt.isBlank()) return
+        sendPromptInternal(
+            historyOverride = null,
+            promptOverride = fixPrompt,
+            attachmentsOverride = emptyList()
+        )
+    }
+
     fun retryAfterError() {
         val messages = (activeMessagesState.value as? CloudUiState.Success)?.data.orEmpty()
         val lastMsg = messages.lastOrNull()
@@ -1115,6 +1132,7 @@ class StudioViewModel(
                     }
                 }
 
+                lastRetryableAttachments = emptyList()
                 _generationState.value = GenerationUiState.Idle
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini request timed out", e)
@@ -1785,6 +1803,7 @@ class StudioViewModel(
     override fun onCleared() {
         super.onCleared()
         persistSettingsJob?.cancel()
+        lastRetryableAttachments = emptyList()
         speechDictationController.stopAndDestroy()
         ttsController.shutdown()
     }

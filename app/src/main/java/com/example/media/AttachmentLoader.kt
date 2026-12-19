@@ -9,17 +9,17 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.model.AttachmentKind
 import com.example.model.PendingAttachment
+import com.example.perf.DevicePerformanceProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import java.util.UUID
 
 private const val MAX_INLINE_BYTES = 18 * 1024 * 1024L // Safe margin under 20MB inline limit
-private const val MAX_IMAGE_DIMENSION = 1600
+private const val MAX_RAW_IMAGE_COPY_BYTES = 36 * 1024 * 1024L
 
 object AttachmentLoader {
     suspend fun loadFromUri(
@@ -28,33 +28,33 @@ object AttachmentLoader {
         forcedKind: AttachmentKind? = null
     ): Result<PendingAttachment> = withContext(Dispatchers.IO) {
         try {
+            DevicePerformanceProfile.init(context)
             val resolver = context.contentResolver
             val detectedMime = resolver.getType(uri) ?: "application/octet-stream"
             val name = queryDisplayName(context, uri) ?: defaultFileName(forcedKind, detectedMime)
             val kind = forcedKind ?: inferKind(detectedMime, name)
-
-            val rawBytes = resolver.openInputStream(uri)?.use { input ->
-                val buffer = ByteArrayOutputStream()
-                val chunk = ByteArray(16 * 1024)
-                var total = 0L
-                while (true) {
-                    val read = input.read(chunk)
-                    if (read <= 0) break
-                    total += read
-                    if (total > MAX_INLINE_BYTES && kind != AttachmentKind.IMAGE) {
-                        throw IllegalArgumentException(
-                            "Файл «$name» превышает лимит 18 МБ для встроенной передачи в Gemini."
-                        )
-                    }
-                    buffer.write(chunk, 0, read)
-                }
-                buffer.toByteArray()
-            } ?: throw IllegalStateException("Не удалось прочитать выбранный файл.")
-
             val normalizedMime = normalizeMimeType(kind, detectedMime, name)
+
             val (finalBytes, finalMime) = if (kind == AttachmentKind.IMAGE) {
-                compressImageIfNeeded(rawBytes, normalizedMime)
+                loadAndCompressImageFromUri(context, uri, normalizedMime, name)
             } else {
+                val rawBytes = resolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArrayOutputStream()
+                    val chunk = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(chunk)
+                        if (read <= 0) break
+                        total += read
+                        if (total > MAX_INLINE_BYTES) {
+                            throw IllegalArgumentException(
+                                "Файл «$name» превышает лимит 18 МБ для встроенной передачи в Gemini."
+                            )
+                        }
+                        buffer.write(chunk, 0, read)
+                    }
+                    buffer.toByteArray()
+                } ?: throw IllegalStateException("Не удалось прочитать выбранный файл.")
                 rawBytes to normalizedMime
             }
 
@@ -77,9 +77,115 @@ object AttachmentLoader {
         } catch (e: CancellationException) {
             throw e
         } catch (_: OutOfMemoryError) {
+            LocalMediaCache.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
             Result.failure(IllegalArgumentException("Недостаточно памяти для обработки этого файла. Выберите файл меньшего размера."))
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun loadAndCompressImageFromUri(
+        context: Context,
+        uri: Uri,
+        originalMime: String,
+        displayName: String
+    ): Pair<ByteArray, String> {
+        val tempFile = File.createTempFile("studio_attach_", ".tmp", context.cacheDir)
+        try {
+            var copiedBytes = 0L
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tempFile.outputStream().use { output ->
+                    val chunk = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(chunk)
+                        if (read <= 0) break
+                        copiedBytes += read
+                        if (copiedBytes > MAX_RAW_IMAGE_COPY_BYTES) {
+                            throw IllegalArgumentException(
+                                "Изображение «$displayName» слишком велико (лимит 36 МБ)."
+                            )
+                        }
+                        output.write(chunk, 0, read)
+                    }
+                }
+            } ?: throw IllegalStateException("Не удалось прочитать выбранный файл.")
+
+            val maxDim = DevicePerformanceProfile.attachmentImageMaxDimensionPx
+            val preferRgb565 = DevicePerformanceProfile.preferRgb565
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
+            val width = bounds.outWidth
+            val height = bounds.outHeight
+            if (width <= 0 || height <= 0) {
+                if (copiedBytes > MAX_INLINE_BYTES) {
+                    throw IllegalArgumentException("Размер «$displayName» превышает допустимый предел 18 МБ.")
+                }
+                return tempFile.readBytes() to originalMime
+            }
+
+            val exifMatrix = buildOrientationMatrix(readExifOrientationFromFile(tempFile))
+            val needsResize = width > maxDim || height > maxDim || copiedBytes > 3 * 1024 * 1024L
+            if (!needsResize && exifMatrix == null && copiedBytes <= MAX_INLINE_BYTES) {
+                return tempFile.readBytes() to originalMime
+            }
+
+            val baseSample = LocalMediaCache.calculateInSampleSize(width, height, maxDim)
+            val preferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+            var decoded: Bitmap? = null
+            for (attempt in 0..1) {
+                val sample = baseSample * (1 shl attempt)
+                try {
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = preferredConfig
+                        inDither = preferRgb565
+                    }
+                    decoded = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOpts)
+                    if (decoded != null) break
+                } catch (_: OutOfMemoryError) {
+                    LocalMediaCache.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+                }
+            }
+
+            val safeDecoded = decoded
+                ?: if (copiedBytes <= MAX_INLINE_BYTES) {
+                    return tempFile.readBytes() to originalMime
+                } else {
+                    throw OutOfMemoryError("Cannot decode oversized bitmap")
+                }
+
+            val oriented = if (exifMatrix != null) {
+                Bitmap.createBitmap(safeDecoded, 0, 0, safeDecoded.width, safeDecoded.height, exifMatrix, true).also {
+                    if (it !== safeDecoded) safeDecoded.recycle()
+                }
+            } else {
+                safeDecoded
+            }
+
+            val scale = minOf(
+                maxDim.toFloat() / oriented.width,
+                maxDim.toFloat() / oriented.height,
+                1f
+            )
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    oriented,
+                    (oriented.width * scale).toInt().coerceAtLeast(1),
+                    (oriented.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                oriented
+            }
+
+            val quality = if (DevicePerformanceProfile.isLegacyOrLowRam) 85 else 88
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            if (scaled !== oriented) scaled.recycle()
+            oriented.recycle()
+            return out.toByteArray() to "image/jpeg"
+        } finally {
+            runCatching { tempFile.delete() }
         }
     }
 
@@ -138,14 +244,12 @@ object AttachmentLoader {
         }
     }
 
-    private fun readExifOrientation(rawBytes: ByteArray): Int {
+    private fun readExifOrientationFromFile(file: File): Int {
         return try {
-            ByteArrayInputStream(rawBytes).use { stream ->
-                ExifInterface(stream).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
-                )
-            }
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
         } catch (_: Throwable) {
             ExifInterface.ORIENTATION_NORMAL
         }
@@ -173,60 +277,6 @@ object AttachmentLoader {
             else -> return null
         }
         return matrix
-    }
-
-    private fun compressImageIfNeeded(rawBytes: ByteArray, originalMime: String): Pair<ByteArray, String> {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
-        val width = bounds.outWidth
-        val height = bounds.outHeight
-        if (width <= 0 || height <= 0) {
-            return rawBytes to originalMime
-        }
-
-        val exifMatrix = buildOrientationMatrix(readExifOrientation(rawBytes))
-        val needsResize = width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || rawBytes.size > 3 * 1024 * 1024
-        if (!needsResize && exifMatrix == null) {
-            return rawBytes to originalMime
-        }
-
-        var sampleSize = 1
-        while ((width / sampleSize) > MAX_IMAGE_DIMENSION * 2 || (height / sampleSize) > MAX_IMAGE_DIMENSION * 2) {
-            sampleSize *= 2
-        }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
-            ?: return rawBytes to originalMime
-
-        val oriented = if (exifMatrix != null) {
-            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, exifMatrix, true).also {
-                if (it !== decoded) decoded.recycle()
-            }
-        } else {
-            decoded
-        }
-
-        val scale = minOf(
-            MAX_IMAGE_DIMENSION.toFloat() / oriented.width,
-            MAX_IMAGE_DIMENSION.toFloat() / oriented.height,
-            1f
-        )
-        val scaled = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                oriented,
-                (oriented.width * scale).toInt().coerceAtLeast(1),
-                (oriented.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-        } else {
-            oriented
-        }
-
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        if (scaled !== oriented) scaled.recycle()
-        oriented.recycle()
-        return out.toByteArray() to "image/jpeg"
     }
 }
 

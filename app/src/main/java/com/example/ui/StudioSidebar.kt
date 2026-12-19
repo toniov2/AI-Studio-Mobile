@@ -695,10 +695,10 @@ fun StudioSidebar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ExpressiveLivingShapeBadge(
-                        shape = ExpressiveShapes.ScallopFlower,
+                        shape = ExpressiveShapes.Squircle,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         size = 28.dp,
-                        rotationDegreesAmplitude = 5f
+                        animateRotation = false
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.CloudDone,
@@ -780,15 +780,14 @@ private fun SessionRowItem(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             ExpressiveLivingShapeBadge(
-                shape = if (isPinned) ExpressiveShapes.Clover else ExpressiveShapes.Squircle,
+                shape = ExpressiveShapes.Squircle,
                 containerColor = if (selected) {
                     MaterialTheme.colorScheme.surface.copy(alpha = 0.25f)
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest
                 },
-                size = 38.dp,
-                animateRotation = selected,
-                rotationDegreesAmplitude = 6f
+                size = 32.dp,
+                animateRotation = false
             ) {
                 if (isPinned) {
                     Icon(

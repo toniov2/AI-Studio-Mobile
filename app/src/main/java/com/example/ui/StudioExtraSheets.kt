@@ -717,7 +717,7 @@ fun FullscreenImageDialog(
 
     val highResBitmap by produceState(initialValue = bitmap, key1 = sourceFile?.absolutePath) {
         if (sourceFile != null) {
-            LocalMediaCache.loadBitmapFromFile(sourceFile, maxDimension = 1600)?.let { value = it }
+            LocalMediaCache.loadBitmapFromFile(sourceFile)?.let { value = it }
         }
     }
 

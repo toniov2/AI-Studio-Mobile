@@ -100,6 +100,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -204,6 +205,8 @@ import com.example.ui.theme.studioModalBackdropBlur
 import com.example.ui.theme.studioShimmer
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -223,24 +226,13 @@ fun StudioWorkspaceScreen(
 
     val activeSessionId by viewModel.activeSessionId.collectAsStateWithLifecycle()
     val workspaceConfig by viewModel.workspaceConfig.collectAsStateWithLifecycle()
-    val promptInput by viewModel.promptInput.collectAsStateWithLifecycle()
-    val pendingAttachments by viewModel.pendingAttachments.collectAsStateWithLifecycle()
-    val generationState by viewModel.generationState.collectAsStateWithLifecycle()
-    val compareState by viewModel.compareState.collectAsStateWithLifecycle()
     val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
     val presetsState by viewModel.presetsState.collectAsStateWithLifecycle()
     val messagesState by viewModel.activeMessagesState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
-    val isDictatingSpeech by viewModel.isDictatingSpeech.collectAsStateWithLifecycle()
-    val speakingMessageId by viewModel.speakingMessageId.collectAsStateWithLifecycle()
-    val messageTelemetry by viewModel.messageTelemetry.collectAsStateWithLifecycle()
-    val promptTokenCount by viewModel.promptTokenCount.collectAsStateWithLifecycle()
-    val isCountingTokens by viewModel.isCountingTokens.collectAsStateWithLifecycle()
     val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val usageStats by viewModel.usageStats.collectAsStateWithLifecycle()
-    val isEnhancingPrompt by viewModel.isEnhancingPrompt.collectAsStateWithLifecycle()
-    val canUndoPromptEnhance by viewModel.canUndoPromptEnhance.collectAsStateWithLifecycle()
     val mediaCacheSizeBytes by viewModel.mediaCacheSizeBytes.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -351,6 +343,8 @@ fun StudioWorkspaceScreen(
         val isCompactWidth = maxWidth < 600.dp
         val isExpandedLayout = maxWidth >= 840.dp
         val isDesktopInspectorAvailable = maxWidth >= 1120.dp
+        val tabletSidebarWidth = if (maxWidth >= 1280.dp) 296.dp else 264.dp
+        val tabletInspectorWidth = if (maxWidth >= 1280.dp) 332.dp else 296.dp
 
         BackHandler(enabled = inChatSearchOpen) {
             inChatSearchOpen = false
@@ -410,6 +404,7 @@ fun StudioWorkspaceScreen(
 
         val workspaceScaffold: @Composable () -> Unit = {
             StudioMainScaffold(
+                viewModel = viewModel,
                 isCompactWidth = isCompactWidth,
                 isExpandedLayout = isExpandedLayout,
                 isSidebarOpen = if (isExpandedLayout) isTabletSidebarOpen else drawerState.isOpen,
@@ -418,17 +413,6 @@ fun StudioWorkspaceScreen(
                 userPreferences = userPreferences,
                 usageStats = usageStats,
                 messagesState = messagesState,
-                generationState = generationState,
-                compareState = compareState,
-                promptInput = promptInput,
-                pendingAttachments = pendingAttachments,
-                isDictatingSpeech = isDictatingSpeech,
-                speakingMessageId = speakingMessageId,
-                messageTelemetry = messageTelemetry,
-                promptTokenCount = promptTokenCount,
-                isCountingTokens = isCountingTokens,
-                isEnhancingPrompt = isEnhancingPrompt,
-                canUndoPromptEnhance = canUndoPromptEnhance,
                 inChatSearchOpen = inChatSearchOpen,
                 inChatSearchQuery = inChatSearchQuery,
                 snackbarHostState = snackbarHostState,
@@ -544,7 +528,7 @@ fun StudioWorkspaceScreen(
                     audioPickerLauncher.launch(arrayOf("audio/*"))
                 },
                 onToggleDictation = {
-                    if (isDictatingSpeech) {
+                    if (viewModel.isDictatingSpeech.value) {
                         viewModel.toggleVoiceDictation()
                     } else {
                         requestMicForDictation()
@@ -568,8 +552,6 @@ fun StudioWorkspaceScreen(
                         previewArtifactOverride = null
                         showPreviewSheet = true
                     },
-                    onOpenGallery = { showGallerySheet = true },
-                    onOpenCodeExport = { showCodeExportSheet = true },
                     onToggleInspector = {
                         if (isDesktopInspectorAvailable) {
                             isTabletInspectorOpen = !isTabletInspectorOpen
@@ -582,10 +564,9 @@ fun StudioWorkspaceScreen(
                         showAccountDialog = true
                     }
                 )
-                HorizontalDivider(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight(),
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight(),
+                    thickness = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                 )
                 AnimatedVisibility(
@@ -596,17 +577,16 @@ fun StudioWorkspaceScreen(
                     Row(modifier = Modifier.fillMaxHeight()) {
                         Surface(
                             modifier = Modifier
-                                .width(296.dp)
+                                .width(tabletSidebarWidth)
                                 .fillMaxHeight(),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             tonalElevation = 1.dp
                         ) {
                             sidebarContent(Modifier)
                         }
-                        HorizontalDivider(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .fillMaxHeight(),
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            thickness = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
                     }
@@ -620,15 +600,14 @@ fun StudioWorkspaceScreen(
                     exit = StudioMotion.sidebarCollapseTransition
                 ) {
                     Row(modifier = Modifier.fillMaxHeight()) {
-                        HorizontalDivider(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .fillMaxHeight(),
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            thickness = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
                         Surface(
                             modifier = Modifier
-                                .width(332.dp)
+                                .width(tabletInspectorWidth)
                                 .fillMaxHeight(),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             tonalElevation = 1.dp
@@ -726,6 +705,11 @@ fun StudioWorkspaceScreen(
                     viewModel.sendPrompt()
                 }
             },
+            onRequestAutoFix = { fixPrompt ->
+                showPreviewSheet = false
+                previewArtifactOverride = null
+                viewModel.sendAutoFixPrompt(fixPrompt)
+            },
             onCopyMessage = viewModel::showMessage,
             blurEnabled = userPreferences.ambientBlurEnabled,
             onDismiss = {
@@ -791,9 +775,10 @@ fun StudioWorkspaceScreen(
     }
 
     if (showCodeExportSheet) {
+        val samplePrompt by viewModel.promptInput.collectAsStateWithLifecycle()
         CodeExportSheet(
             config = workspaceConfig,
-            samplePrompt = promptInput,
+            samplePrompt = samplePrompt,
             userPreferences = userPreferences,
             onCopyMessage = viewModel::showMessage,
             onDismiss = { showCodeExportSheet = false }
@@ -1065,6 +1050,7 @@ fun StudioWorkspaceScreen(
     }
 
     actionSheetMessagePair?.let { (msg, telemetry) ->
+        val speakingMessageId by viewModel.speakingMessageId.collectAsStateWithLifecycle()
         val lastMsgId = (messagesState as? CloudUiState.Success)?.data?.lastOrNull()?.id
         MessageActionBottomSheet(
             message = msg,
@@ -1100,6 +1086,7 @@ fun StudioWorkspaceScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudioMainScaffold(
+    viewModel: StudioViewModel,
     isCompactWidth: Boolean,
     isExpandedLayout: Boolean,
     isSidebarOpen: Boolean,
@@ -1108,17 +1095,6 @@ private fun StudioMainScaffold(
     userPreferences: StudioUserPreferences,
     usageStats: StudioUsageStats,
     messagesState: CloudUiState<List<ChatMessage>>,
-    generationState: GenerationUiState,
-    compareState: CompareSessionState?,
-    promptInput: String,
-    pendingAttachments: List<PendingAttachment>,
-    isDictatingSpeech: Boolean,
-    speakingMessageId: String?,
-    messageTelemetry: Map<String, MessageTelemetry>,
-    promptTokenCount: Int?,
-    isCountingTokens: Boolean,
-    isEnhancingPrompt: Boolean,
-    canUndoPromptEnhance: Boolean,
     inChatSearchOpen: Boolean,
     inChatSearchQuery: String,
     snackbarHostState: SnackbarHostState,
@@ -1182,22 +1158,28 @@ private fun StudioMainScaffold(
 ) {
     val strings = LocalStudioStrings.current
     var modelDropdownExpanded by remember { mutableStateOf(false) }
+    var appPlatformMenuExpanded by remember { mutableStateOf(false) }
+    var toolsMenuExpanded by remember { mutableStateOf(false) }
     var compareModelMenuExpanded by remember { mutableStateOf(false) }
     var imageModelMenuExpanded by remember { mutableStateOf(false) }
     var aspectMenuExpanded by remember { mutableStateOf(false) }
     var resolutionMenuExpanded by remember { mutableStateOf(false) }
     var overflowMenuExpanded by remember { mutableStateOf(false) }
     val rawMessages = (messagesState as? CloudUiState.Success)?.data.orEmpty()
-    val hasLiveArtifact = remember(rawMessages) {
-        PreviewArtifactExtractor.extractLatestFromMessages(rawMessages) != null
+    val previewSummary by androidx.compose.runtime.produceState(
+        initialValue = false to emptyList<GeneratedProjectFile>(),
+        key1 = rawMessages
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val hasArtifact = PreviewArtifactExtractor.extractLatestFromMessages(rawMessages) != null
+            val files = PreviewArtifactExtractor.extractProjectFiles(rawMessages)
+            hasArtifact to files
+        }
     }
-    val projectFiles = remember(rawMessages) {
-        PreviewArtifactExtractor.extractProjectFiles(rawMessages)
-    }
+    val hasLiveArtifact = previewSummary.first
+    val projectFiles = previewSummary.second
     val hasPreviewContent = hasLiveArtifact || projectFiles.isNotEmpty()
     val previewAurora = rememberGeminiAuroraBrush(active = false, alpha = 0.72f)
-    val topBarBounce = rememberNeighborBounceState()
-    val modeRowBounce = rememberNeighborBounceState()
 
     val activeModelId = if (workspaceConfig.runMode == StudioRunMode.IMAGE_GEN) {
         workspaceConfig.imageModel.modelId
@@ -1206,7 +1188,6 @@ private fun StudioMainScaffold(
     }
     val activeQuotaSpec = remember(activeModelId) { SparkModelQuotaSpec.forModelId(activeModelId) }
     val remainingRpd = usageStats.remainingRpdEstimate(activeModelId)
-    val isQuotaLow = remainingRpd <= (activeQuotaSpec.rpdLimit * 0.15f)
     val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val rootBackgroundColor = if (isDarkTheme) Color.Black else MaterialTheme.colorScheme.background
     val chromeBaseColor = if (isDarkTheme) Color(0xFF0A0B0E) else MaterialTheme.colorScheme.surface
@@ -1219,8 +1200,8 @@ private fun StudioMainScaffold(
     ) {
         StudioAmbientBlurBackdrop(enabled = userPreferences.ambientBlurEnabled)
         StudioKineticShapesBackdrop(
-            enabled = true,
-            intensity = 0.55f
+            enabled = false,
+            intensity = 0f
         )
 
         Scaffold(
@@ -1233,7 +1214,8 @@ private fun StudioMainScaffold(
                 )
             },
             topBar = {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val isTightTopBar = maxWidth < 580.dp
                     StudioFrostedChromeBackdrop(
                         enabled = userPreferences.ambientBlurEnabled,
                         baseColor = chromeBaseColor,
@@ -1248,31 +1230,19 @@ private fun StudioMainScaffold(
                             actionIconContentColor = MaterialTheme.colorScheme.onSurface
                         ),
                         navigationIcon = {
-                            ExpressiveMorphIconButton(
-                                onClick = onOpenDrawer,
-                                selected = isSidebarOpen,
-                                visualSize = 38.dp,
-                                restingRadius = 19.dp,
-                                selectedRadius = 12.dp,
-                                modifier = Modifier
-                                    .padding(start = 4.dp, end = 2.dp)
-                                    .neighborBounce(topBarBounce, 0)
-                                    .testTag("open_drawer_button")
-                            ) { tint ->
-                                AnimatedContent(
-                                    targetState = isExpandedLayout && isSidebarOpen,
-                                    transitionSpec = {
-                                        (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
-                                            .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
-                                    },
-                                    label = "drawerIconMorph"
-                                ) { open ->
+                            if (!isExpandedLayout) {
+                                ExpressiveMorphIconButton(
+                                    onClick = onOpenDrawer,
+                                    selected = isSidebarOpen,
+                                    visualSize = 38.dp,
+                                    restingRadius = 19.dp,
+                                    selectedRadius = 12.dp,
+                                    modifier = Modifier
+                                        .padding(start = 4.dp, end = 2.dp)
+                                        .testTag("open_drawer_button")
+                                ) { tint ->
                                     Icon(
-                                        imageVector = if (open) {
-                                            Icons.AutoMirrored.Outlined.MenuOpen
-                                        } else {
-                                            Icons.Outlined.Menu
-                                        },
+                                        imageVector = Icons.Outlined.Menu,
                                         contentDescription = if (isSidebarOpen) "Свернуть меню истории" else "Открыть меню истории",
                                         tint = tint,
                                         modifier = Modifier.size(19.dp)
@@ -1311,7 +1281,6 @@ private fun StudioMainScaffold(
                                     },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .neighborBounce(topBarBounce, 1)
                                         .clip(modelPillShape)
                                         .clickable { modelDropdownExpanded = true }
                                         .testTag("model_selector_pill")
@@ -1435,53 +1404,8 @@ private fun StudioMainScaffold(
                     }
                 },
                 actions = {
-                    // Remaining Spark Quota Pill (shown on medium/expanded widths; compact phones see it in Account & Empty states)
-                    if (!isCompactWidth) {
-                        Surface(
-                            onClick = onOpenAccount,
-                            shape = ExpressiveShapes.Pill,
-                            color = if (isQuotaLow) {
-                                MaterialTheme.colorScheme.errorContainer
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                            },
-                            modifier = Modifier
-                                .padding(end = 2.dp)
-                                .minimumInteractiveComponentSize()
-                                .neighborBounce(topBarBounce, 2)
-                                .testTag("topbar_quota_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Bolt,
-                                    contentDescription = strings.quotaTooltip,
-                                    tint = if (isQuotaLow) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "$remainingRpd/${activeQuotaSpec.rpdLimit}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isQuotaLow) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    },
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-
-                    // Preview button: compact icon + dot on narrow phones, full morphing pill on tablets/desktops
-                    if (isCompactWidth) {
+                    // Clean Preview trigger (compact icon on tight screens, concise pill when spacious)
+                    if (isTightTopBar) {
                         ExpressiveMorphIconButton(
                             onClick = onOpenPreview,
                             selected = hasPreviewContent,
@@ -1489,9 +1413,7 @@ private fun StudioMainScaffold(
                             restingRadius = 18.dp,
                             selectedRadius = 12.dp,
                             border = if (hasPreviewContent) BorderStroke(1.dp, previewAurora) else null,
-                            modifier = Modifier
-                                .neighborBounce(topBarBounce, 3)
-                                .testTag("open_preview_button")
+                            modifier = Modifier.testTag("open_preview_button")
                         ) { tint ->
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -1536,7 +1458,6 @@ private fun StudioMainScaffold(
                             modifier = Modifier
                                 .padding(end = 2.dp)
                                 .minimumInteractiveComponentSize()
-                                .neighborBounce(topBarBounce, 3)
                                 .testTag("open_preview_button")
                         ) {
                             Row(
@@ -1572,16 +1493,14 @@ private fun StudioMainScaffold(
                         }
                     }
 
-                    if (!isCompactWidth) {
+                    if (!isTightTopBar) {
                         ExpressiveMorphIconButton(
                             onClick = onToggleInChatSearch,
                             selected = inChatSearchOpen,
                             visualSize = 36.dp,
                             restingRadius = 18.dp,
                             selectedRadius = 11.dp,
-                            modifier = Modifier
-                                .neighborBounce(topBarBounce, 4)
-                                .testTag("in_chat_search_button")
+                            modifier = Modifier.testTag("in_chat_search_button")
                         ) { tint ->
                             Icon(
                                 imageVector = Icons.Outlined.Search,
@@ -1590,38 +1509,22 @@ private fun StudioMainScaffold(
                                 tint = tint
                             )
                         }
+                    }
+                    if (!isExpandedLayout) {
                         ExpressiveMorphIconButton(
-                            onClick = onNewChat,
+                            onClick = onOpenRunSettings,
                             visualSize = 36.dp,
                             restingRadius = 18.dp,
                             selectedRadius = 11.dp,
-                            modifier = Modifier
-                                .neighborBounce(topBarBounce, 5)
-                                .testTag("new_chat_button")
+                            modifier = Modifier.testTag("run_settings_button")
                         ) { tint ->
                             Icon(
-                                imageVector = Icons.Outlined.AddComment,
-                                contentDescription = strings.newChat,
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = strings.runSettings,
                                 tint = tint,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                    }
-                    ExpressiveMorphIconButton(
-                        onClick = onOpenRunSettings,
-                        visualSize = 36.dp,
-                        restingRadius = 18.dp,
-                        selectedRadius = 11.dp,
-                        modifier = Modifier
-                            .neighborBounce(topBarBounce, 6)
-                            .testTag("run_settings_button")
-                    ) { tint ->
-                        Icon(
-                            imageVector = Icons.Outlined.Tune,
-                            contentDescription = strings.runSettings,
-                            tint = tint,
-                            modifier = Modifier.size(18.dp)
-                        )
                     }
                     Box {
                         ExpressiveMorphIconButton(
@@ -1630,9 +1533,7 @@ private fun StudioMainScaffold(
                             visualSize = 36.dp,
                             restingRadius = 18.dp,
                             selectedRadius = 11.dp,
-                            modifier = Modifier
-                                .neighborBounce(topBarBounce, 7)
-                                .testTag("topbar_overflow_button")
+                            modifier = Modifier.testTag("topbar_overflow_button")
                         ) { tint ->
                             Icon(
                                 imageVector = Icons.Outlined.MoreVert,
@@ -1645,7 +1546,7 @@ private fun StudioMainScaffold(
                             expanded = overflowMenuExpanded,
                             onDismissRequest = { overflowMenuExpanded = false }
                         ) {
-                            if (isCompactWidth) {
+                            if (!isExpandedLayout) {
                                 DropdownMenuItem(
                                     text = { Text(strings.newChat) },
                                     leadingIcon = { Icon(Icons.Outlined.AddComment, contentDescription = null) },
@@ -1655,6 +1556,8 @@ private fun StudioMainScaffold(
                                         onNewChat()
                                     }
                                 )
+                            }
+                            if (isTightTopBar) {
                                 DropdownMenuItem(
                                     text = { Text(if (inChatSearchOpen) strings.hideSearchInChat else strings.searchInChat) },
                                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
@@ -1665,6 +1568,15 @@ private fun StudioMainScaffold(
                                     }
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("${strings.profileQuotasTitle}: $remainingRpd/${activeQuotaSpec.rpdLimit}") },
+                                leadingIcon = { Icon(Icons.Outlined.Bolt, contentDescription = null) },
+                                modifier = Modifier.testTag("topbar_quota_chip"),
+                                onClick = {
+                                    overflowMenuExpanded = false
+                                    onOpenAccount()
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text(strings.projectPreviewMenu) },
                                 leadingIcon = { Icon(Icons.Outlined.Visibility, contentDescription = null) },
@@ -1727,38 +1639,39 @@ private fun StudioMainScaffold(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = onOpenAccount,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .neighborBounce(topBarBounce, 8)
-                            .testTag("account_button")
-                    ) {
-                        val photo = currentUser?.photoUrl
-                        if (photo != null) {
-                            AsyncImage(
-                                model = photo,
-                                contentDescription = strings.accountProfileDesc,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(ExpressiveShapes.ScallopFlower)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(ExpressiveShapes.ScallopFlower)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = (currentUser?.displayName?.firstOrNull()
-                                        ?: currentUser?.email?.firstOrNull() ?: 'G')
-                                        .uppercaseChar().toString(),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    if (!isExpandedLayout) {
+                        IconButton(
+                            onClick = onOpenAccount,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("account_button")
+                        ) {
+                            val photo = currentUser?.photoUrl
+                            if (photo != null) {
+                                AsyncImage(
+                                    model = photo,
+                                    contentDescription = strings.accountProfileDesc,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
                                 )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = (currentUser?.displayName?.firstOrNull()
+                                            ?: currentUser?.email?.firstOrNull() ?: 'G')
+                                            .uppercaseChar().toString(),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                             }
                         }
                     }
@@ -1795,7 +1708,7 @@ private fun StudioMainScaffold(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                    StudioRunMode.entries.forEachIndexed { modeIdx, mode ->
+                    StudioRunMode.entries.forEach { mode ->
                         val isModeSelected = workspaceConfig.runMode == mode
                         val modeIcon = when (mode) {
                             StudioRunMode.CHAT -> null
@@ -1810,33 +1723,46 @@ private fun StudioMainScaffold(
                             icon = modeIcon,
                             painterRes = if (mode == StudioRunMode.CHAT) R.drawable.ic_studio_symbol else null,
                             onClick = { onSelectRunMode(mode) },
-                            modifier = Modifier
-                                .neighborBounce(modeRowBounce, modeIdx)
-                                .testTag("mode_chip_${mode.name.lowercase()}")
+                            modifier = Modifier.testTag("mode_chip_${mode.name.lowercase()}")
                         )
                     }
 
                     if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
-                        val baseIdx = StudioRunMode.entries.size
-                        StudioAppPlatform.entries.forEachIndexed { pIdx, platform ->
+                        Box {
                             PixelPlayStadiumFilterPill(
-                                selected = workspaceConfig.appPlatform == platform,
-                                label = platform.label,
-                                icon = if (workspaceConfig.appPlatform == platform) Icons.Outlined.Code else null,
-                                onClick = { onSelectAppPlatform(platform) },
-                                modifier = Modifier
-                                    .neighborBounce(modeRowBounce, baseIdx + pIdx)
-                                    .testTag("app_platform_chip_${platform.name.lowercase()}")
+                                selected = true,
+                                label = "${workspaceConfig.appPlatform.label} ▾",
+                                icon = Icons.Outlined.Code,
+                                onClick = { appPlatformMenuExpanded = true },
+                                modifier = Modifier.testTag("app_platform_menu_chip")
                             )
+                            DropdownMenu(
+                                expanded = appPlatformMenuExpanded,
+                                onDismissRequest = { appPlatformMenuExpanded = false }
+                            ) {
+                                StudioAppPlatform.entries.forEach { platform ->
+                                    DropdownMenuItem(
+                                        text = { Text(platform.label) },
+                                        trailingIcon = {
+                                            if (workspaceConfig.appPlatform == platform) {
+                                                Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("app_platform_chip_${platform.name.lowercase()}"),
+                                        onClick = {
+                                            appPlatformMenuExpanded = false
+                                            onSelectAppPlatform(platform)
+                                        }
+                                    )
+                                }
+                            }
                         }
                         PixelPlayStadiumFilterPill(
                             selected = false,
                             label = strings.appTemplateLabel,
                             icon = Icons.Outlined.AutoAwesome,
                             onClick = { onApplyAppTemplate(workspaceConfig.appPlatform) },
-                            modifier = Modifier
-                                .neighborBounce(modeRowBounce, baseIdx + StudioAppPlatform.entries.size)
-                                .testTag("apply_app_template_chip")
+                            modifier = Modifier.testTag("apply_app_template_chip")
                         )
                     }
 
@@ -1844,55 +1770,92 @@ private fun StudioMainScaffold(
                         workspaceConfig.runMode == StudioRunMode.COMPARE ||
                         workspaceConfig.runMode == StudioRunMode.APP_BUILDER
                     ) {
-                        val baseIdx = StudioRunMode.entries.size +
-                            if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) StudioAppPlatform.entries.size + 1 else 0
-                        PixelPlayStadiumFilterPill(
-                            selected = workspaceConfig.enableGoogleSearch,
-                            label = strings.toolSearchLabel,
-                            icon = Icons.Outlined.Search,
-                            onClick = { onToggleGoogleSearch(!workspaceConfig.enableGoogleSearch) },
-                            modifier = Modifier
-                                .neighborBounce(modeRowBounce, baseIdx)
-                                .testTag("tool_search_chip")
-                        )
-                        PixelPlayStadiumFilterPill(
-                            selected = workspaceConfig.enableUrlContext,
-                            label = strings.toolUrlLabel,
-                            icon = Icons.Outlined.Link,
-                            onClick = { onToggleUrlContext(!workspaceConfig.enableUrlContext) },
-                            modifier = Modifier
-                                .neighborBounce(modeRowBounce, baseIdx + 1)
-                                .testTag("tool_url_chip")
-                        )
-                        PixelPlayStadiumFilterPill(
-                            selected = workspaceConfig.enableCodeExecution,
-                            label = strings.toolPythonLabel,
-                            icon = Icons.Outlined.Terminal,
-                            onClick = { onToggleCodeExecution(!workspaceConfig.enableCodeExecution) },
-                            modifier = Modifier
-                                .neighborBounce(modeRowBounce, baseIdx + 2)
-                                .testTag("tool_code_chip")
-                        )
-                        if (workspaceConfig.runMode == StudioRunMode.CHAT) {
+                        val activeFewShot = userPreferences.fewShotExamples.count { it.enabled }
+                        val activeToolsCount = listOf(
+                            workspaceConfig.enableGoogleSearch,
+                            workspaceConfig.enableUrlContext,
+                            workspaceConfig.enableCodeExecution,
+                            workspaceConfig.runMode == StudioRunMode.CHAT && workspaceConfig.enableFunctionCalling,
+                            workspaceConfig.runMode == StudioRunMode.CHAT && activeFewShot > 0
+                        ).count { it }
+                        Box {
                             PixelPlayStadiumFilterPill(
-                                selected = workspaceConfig.enableFunctionCalling,
-                                label = strings.toolFunctionsLabel,
-                                icon = Icons.Outlined.Functions,
-                                onClick = { onToggleFunctionCalling(!workspaceConfig.enableFunctionCalling) },
-                                modifier = Modifier
-                                    .neighborBounce(modeRowBounce, baseIdx + 3)
-                                    .testTag("tool_functions_chip")
+                                selected = activeToolsCount > 0,
+                                label = if (activeToolsCount > 0) "Инструменты · $activeToolsCount" else "Инструменты",
+                                icon = Icons.Outlined.Tune,
+                                onClick = { toolsMenuExpanded = true },
+                                modifier = Modifier.testTag("tools_menu_chip")
                             )
-                            val activeFewShot = userPreferences.fewShotExamples.count { it.enabled }
-                            PixelPlayStadiumFilterPill(
-                                selected = activeFewShot > 0,
-                                label = if (activeFewShot > 0) "Few-Shot ($activeFewShot)" else "Few-Shot",
-                                icon = Icons.Outlined.School,
-                                onClick = onOpenFewShotSheet,
-                                modifier = Modifier
-                                    .neighborBounce(modeRowBounce, baseIdx + 4)
-                                    .testTag("open_few_shot_chip")
-                            )
+                            DropdownMenu(
+                                expanded = toolsMenuExpanded,
+                                onDismissRequest = { toolsMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.toolSearchLabel) },
+                                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (workspaceConfig.enableGoogleSearch) {
+                                            Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("tool_search_chip"),
+                                    onClick = {
+                                        onToggleGoogleSearch(!workspaceConfig.enableGoogleSearch)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.toolUrlLabel) },
+                                    leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (workspaceConfig.enableUrlContext) {
+                                            Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("tool_url_chip"),
+                                    onClick = {
+                                        onToggleUrlContext(!workspaceConfig.enableUrlContext)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(strings.toolPythonLabel) },
+                                    leadingIcon = { Icon(Icons.Outlined.Terminal, contentDescription = null) },
+                                    trailingIcon = {
+                                        if (workspaceConfig.enableCodeExecution) {
+                                            Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("tool_code_chip"),
+                                    onClick = {
+                                        onToggleCodeExecution(!workspaceConfig.enableCodeExecution)
+                                    }
+                                )
+                                if (workspaceConfig.runMode == StudioRunMode.CHAT) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.toolFunctionsLabel) },
+                                        leadingIcon = { Icon(Icons.Outlined.Functions, contentDescription = null) },
+                                        trailingIcon = {
+                                            if (workspaceConfig.enableFunctionCalling) {
+                                                Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("tool_functions_chip"),
+                                        onClick = {
+                                            onToggleFunctionCalling(!workspaceConfig.enableFunctionCalling)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(if (activeFewShot > 0) "Few-Shot ($activeFewShot)" else "Few-Shot")
+                                        },
+                                        leadingIcon = { Icon(Icons.Outlined.School, contentDescription = null) },
+                                        modifier = Modifier.testTag("open_few_shot_chip"),
+                                        onClick = {
+                                            toolsMenuExpanded = false
+                                            onOpenFewShotSheet()
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -2214,90 +2177,45 @@ private fun StudioMainScaffold(
                         }
                     }
                     is CloudUiState.Success -> {
-                        val isBusy = generationState is GenerationUiState.Thinking ||
-                            generationState is GenerationUiState.Streaming
-                        val feedViewState = when {
-                            rawMessages.isEmpty() && !isBusy && compareState == null && generationState !is GenerationUiState.Error -> 0
-                            inChatSearchOpen && trimmedInChatQuery.isNotEmpty() && filteredMessages.isEmpty() -> 1
-                            else -> 2
-                        }
-                        AnimatedContent(
-                            targetState = feedViewState,
-                            transitionSpec = { StudioMotion.screenTransition },
-                            label = "workspaceEmptyVsFeedTransition"
-                        ) { viewMode ->
-                            when (viewMode) {
-                                0 -> EmptyStudioWorkspace(
-                                    modelOption = workspaceConfig.model,
-                                    runMode = workspaceConfig.runMode,
-                                    appPlatform = workspaceConfig.appPlatform,
-                                    usageStats = usageStats,
-                                    blurEnabled = userPreferences.ambientBlurEnabled,
-                                    onStarterCardClick = onStarterCardClick,
-                                    onSelectAppPlatform = onSelectAppPlatform,
-                                    onApplyAppTemplate = onApplyAppTemplate,
-                                    onOpenSettings = onOpenRunSettings,
-                                    onOpenPreview = onOpenPreview,
-                                    onOpenQuotaProfile = onOpenAccount
-                                )
-                                1 -> Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(24.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "${strings.searchMatches(0)} ($trimmedInChatQuery)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                else -> MessageFeed(
-                                    messages = filteredMessages,
-                                    generationState = generationState,
-                                    compareState = compareState,
-                                    isWideLayout = isExpandedLayout,
-                                    compactDensity = userPreferences.compactDensity,
-                                    speakingMessageId = speakingMessageId,
-                                    messageTelemetry = messageTelemetry,
-                                    onToggleSpeak = onToggleSpeakMessage,
-                                    onOpenImage = onOpenImage,
-                                    onRegenerate = onRegenerate,
-                                    onEditUserMessage = onEditUserMessage,
-                                    onDeleteMessage = onDeleteMessage,
-                                    onForkFromMessage = onForkFromMessage,
-                                    onBookmarkMessage = onBookmarkMessage,
-                                    onInspectMessage = onInspectMessage,
-                                    onOpenMessageActions = onOpenMessageActions,
-                                    onQuickFollowUp = onQuickFollowUp,
-                                    onChooseCompareCandidate = onChooseCompareCandidate,
-                                    onDismissCompare = onDismissCompare,
-                                    onRetryError = onRetryError,
-                                    onDismissError = onDismissGenError
-                                )
-                            }
-                        }
+                        WorkspaceMessageFeedHost(
+                            viewModel = viewModel,
+                            rawMessages = rawMessages,
+                            filteredMessages = filteredMessages,
+                            inChatSearchOpen = inChatSearchOpen,
+                            trimmedInChatQuery = trimmedInChatQuery,
+                            workspaceConfig = workspaceConfig,
+                            userPreferences = userPreferences,
+                            usageStats = usageStats,
+                            isExpandedLayout = isExpandedLayout,
+                            onStarterCardClick = onStarterCardClick,
+                            onSelectAppPlatform = onSelectAppPlatform,
+                            onApplyAppTemplate = onApplyAppTemplate,
+                            onOpenRunSettings = onOpenRunSettings,
+                            onOpenPreview = onOpenPreview,
+                            onOpenAccount = onOpenAccount,
+                            onToggleSpeakMessage = onToggleSpeakMessage,
+                            onOpenImage = onOpenImage,
+                            onRegenerate = onRegenerate,
+                            onEditUserMessage = onEditUserMessage,
+                            onDeleteMessage = onDeleteMessage,
+                            onForkFromMessage = onForkFromMessage,
+                            onBookmarkMessage = onBookmarkMessage,
+                            onInspectMessage = onInspectMessage,
+                            onOpenMessageActions = onOpenMessageActions,
+                            onQuickFollowUp = onQuickFollowUp,
+                            onChooseCompareCandidate = onChooseCompareCandidate,
+                            onDismissCompare = onDismissCompare,
+                            onRetryError = onRetryError,
+                            onDismissGenError = onDismissGenError
+                        )
                     }
                 }
             }
 
-            StudioComposerBar(
-                runMode = workspaceConfig.runMode,
-                appPlatform = workspaceConfig.appPlatform,
-                systemInstruction = workspaceConfig.systemInstruction,
-                imageStylePreset = workspaceConfig.imageStylePreset,
-                promptVariables = workspaceConfig.promptVariables,
-                promptInput = promptInput,
-                pendingAttachments = pendingAttachments,
-                generationState = generationState,
-                isDictatingSpeech = isDictatingSpeech,
-                dictationLanguage = userPreferences.dictationLanguage,
-                ambientBlurEnabled = userPreferences.ambientBlurEnabled,
-                promptTokenCount = promptTokenCount,
-                isCountingTokens = isCountingTokens,
-                isEnhancingPrompt = isEnhancingPrompt,
-                canUndoPromptEnhance = canUndoPromptEnhance,
-                hapticsEnabled = userPreferences.hapticsEnabled,
+            StudioComposerBarHost(
+                viewModel = viewModel,
+                workspaceConfig = workspaceConfig,
+                userPreferences = userPreferences,
                 onPromptChange = onPromptChange,
                 onSelectImageStyle = onSelectImageStyle,
                 onUpdatePromptVariable = onUpdatePromptVariable,
@@ -2318,6 +2236,180 @@ private fun StudioMainScaffold(
         }
     }
     }
+}
+
+@Composable
+private fun WorkspaceMessageFeedHost(
+    viewModel: StudioViewModel,
+    rawMessages: List<ChatMessage>,
+    filteredMessages: List<ChatMessage>,
+    inChatSearchOpen: Boolean,
+    trimmedInChatQuery: String,
+    workspaceConfig: StudioWorkspaceConfig,
+    userPreferences: StudioUserPreferences,
+    usageStats: StudioUsageStats,
+    isExpandedLayout: Boolean,
+    onStarterCardClick: (StarterPromptCard) -> Unit,
+    onSelectAppPlatform: (StudioAppPlatform) -> Unit,
+    onApplyAppTemplate: (StudioAppPlatform) -> Unit,
+    onOpenRunSettings: () -> Unit,
+    onOpenPreview: () -> Unit,
+    onOpenAccount: () -> Unit,
+    onToggleSpeakMessage: (messageId: String, text: String) -> Unit,
+    onOpenImage: (FullscreenImagePayload) -> Unit,
+    onRegenerate: () -> Unit,
+    onEditUserMessage: (ChatMessage) -> Unit,
+    onDeleteMessage: (ChatMessage) -> Unit,
+    onForkFromMessage: (ChatMessage) -> Unit,
+    onBookmarkMessage: (ChatMessage) -> Unit,
+    onInspectMessage: (ChatMessage, MessageTelemetry?) -> Unit,
+    onOpenMessageActions: (ChatMessage, MessageTelemetry?) -> Unit,
+    onQuickFollowUp: (QuickFollowUpAction) -> Unit,
+    onChooseCompareCandidate: (CompareCandidateState) -> Unit,
+    onDismissCompare: () -> Unit,
+    onRetryError: () -> Unit,
+    onDismissGenError: () -> Unit
+) {
+    val strings = LocalStudioStrings.current
+    val generationState by viewModel.generationState.collectAsStateWithLifecycle()
+    val compareState by viewModel.compareState.collectAsStateWithLifecycle()
+    val speakingMessageId by viewModel.speakingMessageId.collectAsStateWithLifecycle()
+    val messageTelemetry by viewModel.messageTelemetry.collectAsStateWithLifecycle()
+
+    val isBusy = generationState is GenerationUiState.Thinking ||
+        generationState is GenerationUiState.Streaming
+    val feedViewState = when {
+        rawMessages.isEmpty() && !isBusy && compareState == null && generationState !is GenerationUiState.Error -> 0
+        inChatSearchOpen && trimmedInChatQuery.isNotEmpty() && filteredMessages.isEmpty() -> 1
+        else -> 2
+    }
+    AnimatedContent(
+        targetState = feedViewState,
+        transitionSpec = { StudioMotion.screenTransition },
+        label = "workspaceEmptyVsFeedTransition"
+    ) { viewMode ->
+        when (viewMode) {
+            0 -> EmptyStudioWorkspace(
+                modelOption = workspaceConfig.model,
+                runMode = workspaceConfig.runMode,
+                appPlatform = workspaceConfig.appPlatform,
+                usageStats = usageStats,
+                blurEnabled = userPreferences.ambientBlurEnabled,
+                onStarterCardClick = onStarterCardClick,
+                onSelectAppPlatform = onSelectAppPlatform,
+                onApplyAppTemplate = onApplyAppTemplate,
+                onOpenSettings = onOpenRunSettings,
+                onOpenPreview = onOpenPreview,
+                onOpenQuotaProfile = onOpenAccount
+            )
+            1 -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${strings.searchMatches(0)} ($trimmedInChatQuery)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            else -> MessageFeed(
+                messages = filteredMessages,
+                generationState = generationState,
+                compareState = compareState,
+                isWideLayout = isExpandedLayout,
+                compactDensity = userPreferences.compactDensity,
+                speakingMessageId = speakingMessageId,
+                messageTelemetry = messageTelemetry,
+                onToggleSpeak = onToggleSpeakMessage,
+                onOpenImage = onOpenImage,
+                onRegenerate = onRegenerate,
+                onEditUserMessage = onEditUserMessage,
+                onDeleteMessage = onDeleteMessage,
+                onForkFromMessage = onForkFromMessage,
+                onBookmarkMessage = onBookmarkMessage,
+                onInspectMessage = onInspectMessage,
+                onOpenMessageActions = onOpenMessageActions,
+                onQuickFollowUp = onQuickFollowUp,
+                onChooseCompareCandidate = onChooseCompareCandidate,
+                onDismissCompare = onDismissCompare,
+                onRetryError = onRetryError,
+                onDismissError = onDismissGenError
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudioComposerBarHost(
+    viewModel: StudioViewModel,
+    workspaceConfig: StudioWorkspaceConfig,
+    userPreferences: StudioUserPreferences,
+    onPromptChange: (String) -> Unit,
+    onSelectImageStyle: (StudioImageStylePreset) -> Unit,
+    onUpdatePromptVariable: (String, String) -> Unit,
+    onEnhancePrompt: () -> Unit,
+    onUndoEnhancePrompt: () -> Unit,
+    onCountTokens: () -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onPickPhoto: () -> Unit,
+    onPickDocument: () -> Unit,
+    onPickAudio: () -> Unit,
+    onToggleDictation: () -> Unit,
+    onCycleDictationLanguage: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    onOpenPendingImage: (FullscreenImagePayload) -> Unit
+) {
+    val promptInput by viewModel.promptInput.collectAsStateWithLifecycle()
+    val pendingAttachments by viewModel.pendingAttachments.collectAsStateWithLifecycle()
+    val isDictatingSpeech by viewModel.isDictatingSpeech.collectAsStateWithLifecycle()
+    val promptTokenCount by viewModel.promptTokenCount.collectAsStateWithLifecycle()
+    val isCountingTokens by viewModel.isCountingTokens.collectAsStateWithLifecycle()
+    val isEnhancingPrompt by viewModel.isEnhancingPrompt.collectAsStateWithLifecycle()
+    val canUndoPromptEnhance by viewModel.canUndoPromptEnhance.collectAsStateWithLifecycle()
+    val isGenerating by remember(viewModel) {
+        viewModel.generationState
+            .map { it is GenerationUiState.Thinking || it is GenerationUiState.Streaming }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+
+    StudioComposerBar(
+        runMode = workspaceConfig.runMode,
+        appPlatform = workspaceConfig.appPlatform,
+        systemInstruction = workspaceConfig.systemInstruction,
+        imageStylePreset = workspaceConfig.imageStylePreset,
+        promptVariables = workspaceConfig.promptVariables,
+        promptInput = promptInput,
+        pendingAttachments = pendingAttachments,
+        generationState = if (isGenerating) GenerationUiState.Thinking(workspaceConfig.model.modelId) else GenerationUiState.Idle,
+        isDictatingSpeech = isDictatingSpeech,
+        dictationLanguage = userPreferences.dictationLanguage,
+        ambientBlurEnabled = userPreferences.ambientBlurEnabled,
+        promptTokenCount = promptTokenCount,
+        isCountingTokens = isCountingTokens,
+        isEnhancingPrompt = isEnhancingPrompt,
+        canUndoPromptEnhance = canUndoPromptEnhance,
+        hapticsEnabled = userPreferences.hapticsEnabled,
+        onPromptChange = onPromptChange,
+        onSelectImageStyle = onSelectImageStyle,
+        onUpdatePromptVariable = onUpdatePromptVariable,
+        onEnhancePrompt = onEnhancePrompt,
+        onUndoEnhancePrompt = onUndoEnhancePrompt,
+        onCountTokens = onCountTokens,
+        onSend = onSend,
+        onStop = onStop,
+        onTakePhoto = onTakePhoto,
+        onPickPhoto = onPickPhoto,
+        onPickDocument = onPickDocument,
+        onPickAudio = onPickAudio,
+        onToggleDictation = onToggleDictation,
+        onCycleDictationLanguage = onCycleDictationLanguage,
+        onRemoveAttachment = onRemoveAttachment,
+        onOpenPendingImage = onOpenPendingImage
+    )
 }
 
 @Composable
@@ -2360,7 +2452,6 @@ private fun StudioComposerBar(
         generationState is GenerationUiState.Streaming
     var attachMenuExpanded by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    val composerActionBounce = rememberNeighborBounceState()
     val detectedVariables = remember(promptInput, systemInstruction) {
         PromptVariableUtils.extractVariables(promptInput, systemInstruction)
     }
@@ -2394,7 +2485,9 @@ private fun StudioComposerBar(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(
-                    modifier = Modifier.widthIn(max = 920.dp),
+                    modifier = Modifier
+                        .widthIn(max = 920.dp)
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                 AnimatedVisibility(
@@ -2409,8 +2502,7 @@ private fun StudioComposerBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val imageStyleBounce = rememberNeighborBounceState()
-                        StudioImageStylePreset.entries.forEachIndexed { styleIdx, preset ->
+                        StudioImageStylePreset.entries.forEach { preset ->
                             PixelPlayStadiumFilterPill(
                                 selected = imageStylePreset == preset,
                                 label = strings.imageStyleLabel(preset),
@@ -2418,9 +2510,7 @@ private fun StudioComposerBar(
                                     if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectImageStyle(preset)
                                 },
-                                modifier = Modifier
-                                    .neighborBounce(imageStyleBounce, styleIdx)
-                                    .testTag("image_style_${preset.name.lowercase()}")
+                                modifier = Modifier.testTag("image_style_${preset.name.lowercase()}")
                             )
                         }
                     }
@@ -2573,134 +2663,159 @@ private fun StudioComposerBar(
                     }
                 }
 
-                // Composer input row (Single speech-to-text microphone + attachments + input + send)
+                // Unified composer pill row (+, Mic, borderless input, Send)
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box {
-                        val plusRotation by animateFloatAsState(
-                            targetValue = if (attachMenuExpanded) 45f else 0f,
-                            animationSpec = StudioMotion.snappySpring(),
-                            label = "plusAttachRotation"
-                        )
-                        ExpressiveMorphIconButton(
-                            onClick = { attachMenuExpanded = true },
-                            selected = attachMenuExpanded,
-                            enabled = !isGenerating,
-                            visualSize = 40.dp,
-                            restingRadius = 20.dp,
-                            selectedRadius = 13.dp,
-                            modifier = Modifier
-                                .neighborBounce(composerActionBounce, 0, enabled = !isGenerating)
-                                .testTag("attach_media_button")
-                        ) { tint ->
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = "Прикрепить камеру, фото, документ или аудио",
-                                tint = tint,
-                                modifier = Modifier.graphicsLayer { rotationZ = plusRotation }
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = attachMenuExpanded,
-                            onDismissRequest = { attachMenuExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(strings.attachCamera) },
-                                leadingIcon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null) },
-                                onClick = {
-                                    attachMenuExpanded = false
-                                    onTakePhoto()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(strings.attachPhoto) },
-                                leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
-                                onClick = {
-                                    attachMenuExpanded = false
-                                    onPickPhoto()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(strings.attachFile) },
-                                leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
-                                onClick = {
-                                    attachMenuExpanded = false
-                                    onPickDocument()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(strings.attachAudio) },
-                                leadingIcon = { Icon(Icons.Outlined.AudioFile, contentDescription = null) },
-                                onClick = {
-                                    attachMenuExpanded = false
-                                    onPickAudio()
-                                }
-                            )
-                        }
-                    }
-
-                    ExpressiveMorphIconButton(
-                        onClick = onToggleDictation,
-                        selected = isDictatingSpeech,
-                        enabled = !isGenerating,
-                        visualSize = 40.dp,
-                        restingRadius = 20.dp,
-                        selectedRadius = 13.dp,
-                        modifier = Modifier
-                            .neighborBounce(composerActionBounce, 1, enabled = !isGenerating)
-                            .testTag("dictate_speech_button")
-                    ) { tint ->
-                        AnimatedContent(
-                            targetState = isDictatingSpeech,
-                            transitionSpec = {
-                                (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
-                                    .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
-                            },
-                            label = "micMorph"
-                        ) { dictating ->
-                            Icon(
-                                imageVector = if (dictating) Icons.Outlined.Stop else Icons.Outlined.Mic,
-                                contentDescription = "${if (dictating) strings.dictateStop else strings.dictateStart} (${dictationLanguage.displayLabel})",
-                                tint = tint
-                            )
-                        }
-                    }
-
-                    val placeholderText = when (runMode) {
-                        StudioRunMode.CHAT -> strings.promptHintChat
-                        StudioRunMode.APP_BUILDER -> strings.promptHintAppBuilder(appPlatform.label)
-                        StudioRunMode.COMPARE -> strings.promptHintCompare
-                        StudioRunMode.STRUCTURED_JSON -> strings.promptHintJson
-                        StudioRunMode.IMAGE_GEN -> strings.promptHintImage
-                    }
-
-                    OutlinedTextField(
-                        value = promptInput,
-                        onValueChange = onPromptChange,
-                        placeholder = {
-                            Text(
-                                text = placeholderText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        maxLines = 5,
-                        shape = MaterialTheme.shapes.large,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            width = if (isDictatingSpeech) 1.dp else 0.5.dp,
+                            color = if (isDictatingSpeech) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            }
                         ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                        keyboardActions = KeyboardActions(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("prompt_input")
-                    )
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            Box {
+                                val plusRotation by animateFloatAsState(
+                                    targetValue = if (attachMenuExpanded) 45f else 0f,
+                                    animationSpec = StudioMotion.snappySpring(),
+                                    label = "plusAttachRotation"
+                                )
+                                ExpressiveMorphIconButton(
+                                    onClick = { attachMenuExpanded = true },
+                                    selected = attachMenuExpanded,
+                                    enabled = !isGenerating,
+                                    visualSize = 36.dp,
+                                    restingRadius = 18.dp,
+                                    selectedRadius = 12.dp,
+                                    modifier = Modifier.testTag("attach_media_button")
+                                ) { tint ->
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Прикрепить камеру, фото, документ или аудио",
+                                        tint = tint,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer { rotationZ = plusRotation }
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = attachMenuExpanded,
+                                    onDismissRequest = { attachMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.attachCamera) },
+                                        leadingIcon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            onTakePhoto()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.attachPhoto) },
+                                        leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            onPickPhoto()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.attachFile) },
+                                        leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            onPickDocument()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.attachAudio) },
+                                        leadingIcon = { Icon(Icons.Outlined.AudioFile, contentDescription = null) },
+                                        onClick = {
+                                            attachMenuExpanded = false
+                                            onPickAudio()
+                                        }
+                                    )
+                                }
+                            }
+
+                            val placeholderText = when (runMode) {
+                                StudioRunMode.CHAT -> strings.promptHintChat
+                                StudioRunMode.APP_BUILDER -> strings.promptHintAppBuilder(appPlatform.label)
+                                StudioRunMode.COMPARE -> strings.promptHintCompare
+                                StudioRunMode.STRUCTURED_JSON -> strings.promptHintJson
+                                StudioRunMode.IMAGE_GEN -> strings.promptHintImage
+                            }
+
+                            OutlinedTextField(
+                                value = promptInput,
+                                onValueChange = onPromptChange,
+                                placeholder = {
+                                    Text(
+                                        text = placeholderText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                maxLines = 5,
+                                shape = RoundedCornerShape(24.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    disabledBorderColor = Color.Transparent
+                                ),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                                keyboardActions = KeyboardActions(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("prompt_input")
+                            )
+
+                            ExpressiveMorphIconButton(
+                                onClick = onToggleDictation,
+                                selected = isDictatingSpeech,
+                                enabled = !isGenerating,
+                                visualSize = 36.dp,
+                                restingRadius = 18.dp,
+                                selectedRadius = 12.dp,
+                                modifier = Modifier.testTag("dictate_speech_button")
+                            ) { tint ->
+                                AnimatedContent(
+                                    targetState = isDictatingSpeech,
+                                    transitionSpec = {
+                                        (fadeIn() + scaleIn(initialScale = 0.78f, animationSpec = StudioMotion.snappySpring()))
+                                            .togetherWith(fadeOut() + scaleOut(targetScale = 0.78f))
+                                    },
+                                    label = "micMorph"
+                                ) { dictating ->
+                                    Icon(
+                                        imageVector = if (dictating) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                                        contentDescription = "${if (dictating) strings.dictateStop else strings.dictateStart} (${dictationLanguage.displayLabel})",
+                                        tint = tint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     val canSend = promptInput.isNotBlank() || pendingAttachments.isNotEmpty()
                     val sendCornerRadius by animateDpAsState(
@@ -2723,9 +2838,7 @@ private fun StudioComposerBar(
                     Surface(
                         shape = RoundedCornerShape(sendCornerRadius),
                         color = sendBg,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .neighborBounce(composerActionBounce, 2, enabled = isGenerating || canSend)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         IconButton(
                             onClick = {
@@ -2766,7 +2879,6 @@ private fun StudioComposerBar(
                     pendingAttachments.isNotEmpty() ||
                     promptTokenCount != null ||
                     canUndoPromptEnhance
-                val footerBounce = rememberNeighborBounceState()
                 if (showFooter) {
                     Row(
                         modifier = Modifier
@@ -2781,7 +2893,6 @@ private fun StudioComposerBar(
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .neighborBounce(footerBounce, 0, enabled = !isEnhancingPrompt && !isGenerating)
                                     .clip(CircleShape)
                                     .clickable(enabled = !isEnhancingPrompt && !isGenerating) {
                                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2830,7 +2941,6 @@ private fun StudioComposerBar(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .neighborBounce(footerBounce, 1)
                                     .clip(CircleShape)
                                     .clickable { onUndoEnhancePrompt() }
                                     .testTag("undo_enhance_button")
@@ -2862,7 +2972,6 @@ private fun StudioComposerBar(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .neighborBounce(footerBounce, 2)
                                     .clip(CircleShape)
                                     .clickable { onPromptChange("") }
                                     .testTag("clear_prompt_button")
@@ -3063,15 +3172,13 @@ private fun StudioTabletNavigationRail(
     onToggleSidebar: () -> Unit,
     onNewChat: () -> Unit,
     onOpenPreview: () -> Unit,
-    onOpenGallery: () -> Unit,
-    onOpenCodeExport: () -> Unit,
     onToggleInspector: () -> Unit,
     onOpenAccount: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
-            .width(72.dp)
+            .width(68.dp)
             .fillMaxHeight()
     ) {
         Column(
@@ -3079,11 +3186,10 @@ private fun StudioTabletNavigationRail(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(vertical = 10.dp),
+                .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // App mark button toggles chat history drawer/pane
             ExpressiveMorphIconButton(
                 onClick = onToggleSidebar,
                 selected = isSidebarOpen,
@@ -3106,9 +3212,6 @@ private fun StudioTabletNavigationRail(
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Primary action: New Chat
             ExpressiveMorphIconButton(
                 onClick = onNewChat,
                 visualSize = 44.dp,
@@ -3129,7 +3232,7 @@ private fun StudioTabletNavigationRail(
             HorizontalDivider(
                 modifier = Modifier
                     .width(28.dp)
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 2.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             )
 
@@ -3142,34 +3245,6 @@ private fun StudioTabletNavigationRail(
                 Icon(
                     imageVector = Icons.Outlined.Visibility,
                     contentDescription = "Live Preview",
-                    tint = tint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            ExpressiveMorphIconButton(
-                onClick = onOpenGallery,
-                visualSize = 42.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.testTag("tablet_rail_gallery")
-            ) { tint ->
-                Icon(
-                    imageVector = Icons.Outlined.PhotoLibrary,
-                    contentDescription = "Галерея",
-                    tint = tint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            ExpressiveMorphIconButton(
-                onClick = onOpenCodeExport,
-                visualSize = 42.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.testTag("tablet_rail_code_export")
-            ) { tint ->
-                Icon(
-                    imageVector = Icons.Outlined.Code,
-                    contentDescription = "Экспорт кода",
                     tint = tint,
                     modifier = Modifier.size(20.dp)
                 )

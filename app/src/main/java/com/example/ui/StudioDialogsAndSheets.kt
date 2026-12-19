@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -335,20 +336,24 @@ fun RunSettingsPanelContent(
                 modifier = Modifier.weight(1f)
             ) {
                 ExpressiveLivingShapeBadge(
-                    shape = ExpressiveShapes.ScallopFlower,
+                    shape = ExpressiveShapes.Squircle,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    size = 38.dp,
-                    continuousSpin = true
+                    size = 34.dp,
+                    continuousSpin = false
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Tune,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
                 Text(
-                    text = strings.runSettings,
+                    text = if (isDockedInspector) {
+                        if (strings.langCode == "en") "Parameters" else "Параметры"
+                    } else {
+                        strings.runSettings
+                    },
                     style = (if (isDockedInspector) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                         .copy(fontWeight = FontWeight.ExtraBold),
                     maxLines = 1,
@@ -359,31 +364,49 @@ fun RunSettingsPanelContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    onClick = onSaveAsPresetClick,
-                    shape = ExpressiveShapes.Pill,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
-                    modifier = Modifier
-                        .expressivePress()
-                        .testTag("save_preset_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                if (isDockedInspector) {
+                    ExpressiveMorphIconButton(
+                        onClick = onSaveAsPresetClick,
+                        visualSize = 36.dp,
+                        restingRadius = 12.dp,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.testTag("save_preset_button")
+                    ) { tint ->
                         Icon(
                             imageVector = Icons.Outlined.BookmarkAdd,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = strings.settingsSavePresetBtn,
+                            tint = tint,
+                            modifier = Modifier.size(17.dp)
                         )
-                        Text(
-                            text = if (isDockedInspector) strings.presetsTab else strings.settingsSavePresetBtn,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1
-                        )
+                    }
+                } else {
+                    Surface(
+                        onClick = onSaveAsPresetClick,
+                        shape = ExpressiveShapes.Pill,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                        modifier = Modifier
+                            .expressivePress()
+                            .testTag("save_preset_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BookmarkAdd,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = strings.settingsSavePresetBtn,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
                 if (isDockedInspector) {
@@ -565,7 +588,7 @@ fun RunSettingsPanelContent(
             ToolToggleRow(
                 icon = Icons.Outlined.Search,
                 title = strings.toolSearchLabel,
-                subtitle = strings.authFeature1Body,
+                subtitle = if (strings.langCode == "en") "Live web grounding" else "Google Search в реальном времени",
                 checked = config.enableGoogleSearch,
                 enabled = toolsSupported,
                 onCheckedChange = onToggleGoogleSearch
@@ -1172,16 +1195,16 @@ private fun ToolToggleRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ExpressiveLivingShapeBadge(
-                shape = if (checked && enabled) ExpressiveShapes.Clover else ExpressiveShapes.Squircle,
+                shape = ExpressiveShapes.Squircle,
                 containerColor = badgeBg,
-                size = 42.dp,
-                continuousSpin = checked && enabled
+                size = 34.dp,
+                continuousSpin = false
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = badgeTint,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
             Column(
@@ -1488,6 +1511,8 @@ fun AccountProfileDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 640.dp)
+                .align(Alignment.CenterHorizontally)
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
@@ -1567,8 +1592,8 @@ fun AccountProfileDialog(
                 badgeIcon = Icons.Outlined.BugReport,
                 badgeContainerColor = ExpressiveLavenderContainer,
                 badgeContentColor = ExpressiveOnLavenderContainer,
-                badgeShape = ExpressiveShapes.Starburst,
-                continuousSpin = true,
+                badgeShape = ExpressiveShapes.Squircle,
+                continuousSpin = false,
                 title = strings.betaBannerTitle,
                 subtitle = strings.betaPillLabel,
                 expanded = betaExpanded,
@@ -1654,7 +1679,7 @@ fun AccountProfileDialog(
                 badgeIcon = Icons.Outlined.CloudSync,
                 badgeContainerColor = ExpressiveSapphireBadge,
                 badgeContentColor = ExpressiveOnSapphireBadge,
-                badgeShape = ExpressiveShapes.Clover,
+                badgeShape = ExpressiveShapes.Squircle,
                 title = user?.displayName?.takeIf { it.isNotBlank() } ?: strings.profileAccountsTitle,
                 subtitle = "${user?.email ?: "Google"} • $totalSessionsCount",
                 expanded = accountExpanded,
@@ -1807,8 +1832,8 @@ fun AccountProfileDialog(
                 badgeIcon = Icons.Outlined.AutoAwesome,
                 badgeContainerColor = ExpressiveTealBadge,
                 badgeContentColor = ExpressiveOnTealBadge,
-                badgeShape = ExpressiveShapes.ScallopFlower,
-                continuousSpin = quotaExpanded,
+                badgeShape = ExpressiveShapes.Squircle,
+                continuousSpin = false,
                 title = strings.profileQuotasTitle,
                 subtitle = "$animatedRemainingRpd/${activeQuotaSpec.rpdLimit} RPD • RPM: $remainingRpm/${activeQuotaSpec.rpmLimit}",
                 expanded = quotaExpanded,
@@ -1906,7 +1931,7 @@ fun AccountProfileDialog(
                 badgeIcon = Icons.Outlined.Language,
                 badgeContainerColor = ExpressiveSapphireBadge,
                 badgeContentColor = ExpressiveOnSapphireBadge,
-                badgeShape = ExpressiveShapes.Cookie7,
+                badgeShape = ExpressiveShapes.Squircle,
                 title = strings.profileLanguageTitle,
                 subtitle = "${userPreferences.appLanguage.shortBadge} • ${userPreferences.appLanguage.nativeLabel}",
                 expanded = languageExpanded,
@@ -1940,7 +1965,7 @@ fun AccountProfileDialog(
                 badgeIcon = Icons.Outlined.Palette,
                 badgeContainerColor = ExpressivePlumContainer,
                 badgeContentColor = ExpressiveOnPlumContainer,
-                badgeShape = ExpressiveShapes.WavyCircle,
+                badgeShape = ExpressiveShapes.Squircle,
                 title = strings.profileAppearanceTitle,
                 subtitle = "${strings.themeModeLabel(themeMode)} • Material You • Blur",
                 expanded = appearanceExpanded,
@@ -2032,7 +2057,7 @@ fun AccountProfileDialog(
                 badgeIcon = Icons.AutoMirrored.Outlined.VolumeUp,
                 badgeContainerColor = ExpressiveGreenBadge,
                 badgeContentColor = ExpressiveOnGreenBadge,
-                badgeShape = ExpressiveShapes.Pinwheel,
+                badgeShape = ExpressiveShapes.Squircle,
                 title = strings.profileVoiceTitle,
                 subtitle = "${userPreferences.dictationLanguage.shortBadge} • ${userPreferences.ttsSpeed}×",
                 expanded = voiceExpanded,
@@ -2139,7 +2164,7 @@ fun AccountProfileDialog(
                 badgeIcon = Icons.Outlined.VerifiedUser,
                 badgeContainerColor = ExpressiveAmberBadge,
                 badgeContentColor = ExpressiveOnAmberBadge,
-                badgeShape = ExpressiveShapes.GemDiamond,
+                badgeShape = ExpressiveShapes.Squircle,
                 title = strings.profileAppCheckTitle,
                 subtitle = "${appCheckDiag.activeProviderLabel} • ${appCheckDiag.lastStatusText}",
                 expanded = securityExpanded,
@@ -2347,8 +2372,8 @@ private fun PixelPlayExpandableSettingsCard(
         label = "expandCardChevron"
     )
     val badgeRotation by animateFloatAsState(
-        targetValue = if (expanded) 15f else 0f,
-        animationSpec = StudioMotion.jellySpring(),
+        targetValue = 0f,
+        animationSpec = StudioMotion.gentleSpatialSpring(),
         label = "expandCardBadgeSpin"
     )
     Surface(
@@ -2372,22 +2397,18 @@ private fun PixelPlayExpandableSettingsCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .expressivePress(pressedScale = 0.985f)
+                        .expressivePress(pressedScale = 0.99f)
                         .clickable(onClick = onToggleExpand)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ExpressiveLivingShapeBadge(
                         shape = badgeShape,
                         containerColor = badgeContainerColor,
-                        size = 46.dp,
+                        size = 38.dp,
                         continuousSpin = continuousSpin,
-                        modifier = if (!continuousSpin) {
-                            Modifier.graphicsLayer { rotationZ = badgeRotation }
-                        } else {
-                            Modifier
-                        }
+                        modifier = Modifier.graphicsLayer { rotationZ = badgeRotation }
                     ) {
                         Icon(
                             imageVector = badgeIcon,
@@ -2731,10 +2752,10 @@ fun MessageActionBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ExpressiveLivingShapeBadge(
-                    shape = ExpressiveShapes.Starburst,
+                    shape = ExpressiveShapes.Squircle,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    size = 52.dp,
-                    continuousSpin = true
+                    size = 48.dp,
+                    continuousSpin = false
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AutoAwesome,

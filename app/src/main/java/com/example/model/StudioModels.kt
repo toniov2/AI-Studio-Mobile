@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.ai.type.HarmBlockThreshold
 import com.google.firebase.ai.type.HarmCategory
@@ -141,6 +142,7 @@ enum class StudioSafetyPreset(
     )
 }
 
+@Immutable
 data class TokenUsageSummary(
     val promptTokens: Int = 0,
     val candidatesTokens: Int = 0,
@@ -148,18 +150,21 @@ data class TokenUsageSummary(
     val totalTokens: Int = 0
 )
 
+@Immutable
 data class GroundingSource(
     val title: String,
     val domain: String,
     val uri: String
 )
 
+@Immutable
 data class ToolCallTrace(
     val name: String,
     val argsJson: String,
     val resultJson: String
 )
 
+@Immutable
 data class MessageTelemetry(
     val durationMs: Long = 0L,
     val thoughtsText: String = "",
@@ -170,6 +175,7 @@ data class MessageTelemetry(
     val toolCalls: List<ToolCallTrace> = emptyList()
 )
 
+@Immutable
 data class FewShotExample(
     val id: String = UUID.randomUUID().toString(),
     val userText: String,
@@ -209,6 +215,7 @@ enum class BuiltinToolId(
     )
 }
 
+@Immutable
 data class CustomFunctionDef(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -219,6 +226,7 @@ data class CustomFunctionDef(
     val enabled: Boolean = true
 )
 
+@Immutable
 data class QuickFollowUpAction(
     val id: String,
     val label: String,
@@ -265,6 +273,7 @@ enum class JsonFieldType(val label: String, val jsonTypeName: String) {
     STRING_ARRAY("Список строк", "array<string>")
 }
 
+@Immutable
 data class JsonSchemaField(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -273,6 +282,7 @@ data class JsonSchemaField(
     val required: Boolean = true
 )
 
+@Immutable
 data class JsonSchemaTemplate(
     val id: String,
     val title: String,
@@ -424,6 +434,7 @@ enum class AttachmentKind(val label: String) {
     }
 }
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class AttachmentMeta(
@@ -440,6 +451,7 @@ data class AttachmentMeta(
     )
 }
 
+@Immutable
 data class PendingAttachment(
     val id: String,
     val kind: AttachmentKind,
@@ -456,6 +468,7 @@ data class PendingAttachment(
     )
 }
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class ChatSession(
@@ -471,6 +484,7 @@ data class ChatSession(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class ChatMessage(
@@ -484,6 +498,7 @@ data class ChatMessage(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class PromptPreset(
@@ -556,6 +571,7 @@ val BUILTIN_QUICK_PRESETS = listOf(
     )
 )
 
+@Immutable
 data class StarterPromptCard(
     val title: String,
     val subtitle: String,
@@ -649,6 +665,7 @@ enum class AppLanguage(
     }
 }
 
+@Immutable
 data class SparkModelQuotaSpec(
     val modelId: String,
     val displayName: String,
@@ -675,6 +692,7 @@ data class SparkModelQuotaSpec(
     }
 }
 
+@Immutable
 data class StudioUsageStats(
     val dateKey: String = "",
     val requestsToday: Int = 0,
@@ -703,6 +721,7 @@ data class StudioUsageStats(
     }
 }
 
+@Immutable
 data class SavedGoogleAccount(
     val uid: String,
     val email: String,
@@ -711,6 +730,7 @@ data class SavedGoogleAccount(
     val lastActiveEpochMs: Long = 0L
 )
 
+@Immutable
 data class BookmarkedReply(
     val id: String = UUID.randomUUID().toString(),
     val title: String,

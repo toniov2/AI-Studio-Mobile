@@ -253,8 +253,7 @@ fun EmptyStudioWorkspace(
                                 visualSize = 38.dp,
                                 restingRadius = 19.dp,
                                 selectedRadius = 12.dp,
-                                contentColor = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.neighborBounce(topClusterBounce, 1)
+                                contentColor = MaterialTheme.colorScheme.primary
                             ) { tint ->
                                 Icon(
                                     imageVector = Icons.Outlined.Bolt,
@@ -267,8 +266,7 @@ fun EmptyStudioWorkspace(
                                 onClick = onOpenSettings,
                                 visualSize = 38.dp,
                                 restingRadius = 19.dp,
-                                selectedRadius = 12.dp,
-                                modifier = Modifier.neighborBounce(topClusterBounce, 2)
+                                selectedRadius = 12.dp
                             ) { tint ->
                                 Icon(
                                     imageVector = Icons.Outlined.Tune,
@@ -619,30 +617,21 @@ private fun PixelPlayHeroFloatingCluster(
     onClickStarterIndex: (Int) -> Unit,
     onOpenPreview: () -> Unit
 ) {
-    val clusterBounce = rememberNeighborBounceState()
     val auroraBrush = rememberGeminiAuroraBrush(active = false, alpha = 0.72f)
     val density = LocalDensity.current.density
 
-    // Single shared infinite transition rendered strictly in draw phase (graphicsLayer) for 60/120fps smoothness
+    // Calm single gentle drift for the hero cluster centerpiece
     val clusterTransition = rememberInfiniteTransition(label = "heroCluster")
     val driftState = clusterTransition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
+        initialValue = -0.6f,
+        targetValue = 0.6f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "clusterDrift"
     )
-    val pulseState = clusterTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4_200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "haloPulse"
-    )
+    val pulseState = remember { mutableStateOf(1f) }
 
     Box(
         modifier = Modifier
@@ -700,7 +689,6 @@ private fun PixelPlayHeroFloatingCluster(
                     translationY = p * 4.5f * density
                     rotationZ = -32f + p * 1.5f
                 }
-                .neighborBounce(clusterBounce, 2, pressedScale = 1.07f)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Image(
@@ -759,7 +747,6 @@ private fun PixelPlayHeroFloatingCluster(
                     translationY = p * 5f * density
                     rotationZ = p * 5f
                 }
-                .neighborBounce(clusterBounce, 0, pressedScale = 1.08f)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -788,7 +775,6 @@ private fun PixelPlayHeroFloatingCluster(
                     val p = driftState.value
                     translationY = p * 5f * density
                 }
-                .neighborBounce(clusterBounce, 3, pressedScale = 1.08f)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -816,7 +802,6 @@ private fun PixelPlayHeroFloatingCluster(
                     translationY = p * 4f * density
                     rotationZ = -13f + p * 2.5f
                 }
-                .neighborBounce(clusterBounce, 1, pressedScale = 1.08f)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -831,7 +816,7 @@ private fun PixelPlayHeroFloatingCluster(
             }
         }
 
-        // 5. Bottom-right rotating ScallopFlower seal — Functions & Math
+        // 5. Bottom-right ScallopFlower seal — Functions & Math
         Surface(
             onClick = { onClickStarterIndex(2) },
             shape = ExpressiveShapes.ScallopFlower,
@@ -843,11 +828,7 @@ private fun PixelPlayHeroFloatingCluster(
                 .size(84.dp)
                 .graphicsLayer {
                     translationY = driftState.value * 4.5f * density
-                    val s = 0.98f + (pulseState.value - 0.96f) * 0.5f
-                    scaleX = s
-                    scaleY = s
                 }
-                .neighborBounce(clusterBounce, 4, pressedScale = 1.08f)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -916,9 +897,7 @@ private fun PixelPlayStarterPillRow(
             onClick = onClick,
             color = containerColor,
             shape = CircleShape,
-            modifier = Modifier
-                .fillMaxWidth()
-                .neighborBounce(bounceState, index, pressedScale = 1.03f)
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
@@ -929,8 +908,7 @@ private fun PixelPlayStarterPillRow(
                     shape = badgeShape,
                     containerColor = badgeContainer,
                     size = 42.dp,
-                    animateRotation = true,
-                    rotationDegreesAmplitude = 6f
+                    animateRotation = false
                 ) {
                     Icon(
                         imageVector = icon,
@@ -1020,7 +998,6 @@ fun MessageFeed(
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val streamingText = (generationState as? GenerationUiState.Streaming)?.text
     val isBusy = generationState is GenerationUiState.Thinking ||
         generationState is GenerationUiState.Streaming
     val showScrollToBottom by remember {
@@ -1042,12 +1019,15 @@ fun MessageFeed(
         }
     }
 
-    LaunchedEffect(streamingText, compareState?.left?.text, compareState?.right?.text) {
-        if (!showScrollToBottom && (isBusy || compareState != null)) {
-            delay(110L)
-            val totalItems = listState.layoutInfo.totalItemsCount
-            if (totalItems > 0) {
-                listState.scrollToItem(totalItems - 1)
+    LaunchedEffect(isBusy, compareState != null) {
+        if (!isBusy && compareState == null) return@LaunchedEffect
+        while (true) {
+            delay(180L)
+            if (!showScrollToBottom) {
+                val totalItems = listState.layoutInfo.totalItemsCount
+                if (totalItems > 0) {
+                    listState.scrollToItem(totalItems - 1)
+                }
             }
         }
     }
@@ -1067,16 +1047,17 @@ fun MessageFeed(
                 start = if (compactDensity) 12.dp else 16.dp,
                 end = if (compactDensity) 12.dp else 16.dp,
                 top = if (compactDensity) 10.dp else 16.dp,
-                bottom = 68.dp
+                bottom = 84.dp
             ),
             verticalArrangement = Arrangement.spacedBy(if (compactDensity) 10.dp else 16.dp)
         ) {
-            items(
+            itemsIndexed(
                 items = messages,
-                key = { msg -> msg.id.ifBlank { "${msg.role}_${msg.hashCode()}" } }
-            ) { msg ->
+                key = { _, msg -> msg.id.ifBlank { "${msg.role}_${msg.hashCode()}" } },
+                contentType = { _, msg -> msg.role }
+            ) { idx, msg ->
                 val msgKey = msg.id.ifBlank { "${msg.role}_${msg.hashCode()}" }
-                val isLastModel = msg == messages.lastOrNull() && msg.role == "model"
+                val isLastModel = idx == messages.lastIndex && msg.role == "model"
                 Box(modifier = Modifier.animateItem(placementSpec = StudioMotion.placementSpring)) {
                     if (msg.role == "user") {
                         UserMessageBubble(
@@ -1109,7 +1090,6 @@ fun MessageFeed(
                                 onOpenActionSheet = { onOpenMessageActions(msg, messageTelemetry[msg.id]) }
                             )
                             if (isLastModel && !isBusy && compareState == null && msg.text.isNotBlank()) {
-                                val followUpBounce = rememberNeighborBounceState()
                                 val localizedFollowUps = remember(strings.langCode) {
                                     strings.localizedFollowUps.mapNotNull { (id, label) ->
                                         QUICK_FOLLOW_UP_ACTIONS.firstOrNull { it.id == id }?.copy(label = label)
@@ -1119,7 +1099,7 @@ fun MessageFeed(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    localizedFollowUps.forEachIndexed { idx, action ->
+                                    localizedFollowUps.forEach { action ->
                                         Surface(
                                             onClick = { onQuickFollowUp(action) },
                                             shape = CircleShape,
@@ -1127,7 +1107,6 @@ fun MessageFeed(
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .neighborBounce(followUpBounce, idx, pressedScale = 1.06f)
                                                 .testTag("follow_up_${action.id}")
                                         ) {
                                             Text(
@@ -1146,7 +1125,7 @@ fun MessageFeed(
             }
 
             if (compareState != null) {
-                item(key = "compare_panel") {
+                item(key = "compare_panel", contentType = "compare") {
                     Box(modifier = Modifier.animateItem(placementSpec = StudioMotion.placementSpring)) {
                         CompareSessionCard(
                             compareState = compareState,
@@ -1161,44 +1140,37 @@ fun MessageFeed(
             if (compareState == null) {
                 when (generationState) {
                     is GenerationUiState.Thinking -> {
-                        item(key = "thinking_indicator") {
+                        item(key = "thinking_indicator", contentType = "thinking") {
                             val isImageModel = StudioImageModelOption.entries.any { it.modelId == generationState.modelId }
                             if (isImageModel) {
                                 ImageGeneratingCard(modelName = StudioModelOption.shortLabelForAny(generationState.modelId))
                             } else {
-                                val auroraBorder = rememberGeminiAuroraBrush(active = true, alpha = 0.85f)
-                                Surface(
-                                    shape = MaterialTheme.shapes.large,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.3.dp, auroraBorder),
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .animateItem(placementSpec = StudioMotion.placementSpring)
+                                        .padding(horizontal = 4.dp, vertical = 10.dp)
+                                        .animateItem(placementSpec = StudioMotion.placementSpring),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        GeminiPulseDot(color = MaterialTheme.colorScheme.tertiary, size = 10.dp)
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                        Text(
-                                            text = strings.modelThinkingText(
-                                                StudioModelOption.shortLabelForAny(generationState.modelId)
-                                            ),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
+                                    GeminiPulseDot(color = MaterialTheme.colorScheme.tertiary, size = 8.dp)
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Text(
+                                        text = strings.modelThinkingText(
+                                            StudioModelOption.shortLabelForAny(generationState.modelId)
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
                     }
                     is GenerationUiState.Streaming -> {
-                        item(key = "streaming_card") {
+                        item(key = "streaming_card", contentType = "streaming") {
                             ModelMessageCard(
                                 messageId = "streaming",
                                 text = generationState.text,
@@ -1220,7 +1192,7 @@ fun MessageFeed(
                         }
                     }
                     is GenerationUiState.Error -> {
-                        item(key = "generation_error_card") {
+                        item(key = "generation_error_card", contentType = "error") {
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.errorContainer,
@@ -1281,7 +1253,7 @@ fun MessageFeed(
             exit = fadeOut() + scaleOut(targetScale = 0.72f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(16.dp)
+                .padding(end = 16.dp, bottom = 14.dp)
         ) {
             ExpressiveMorphIconButton(
                 onClick = {
@@ -1291,18 +1263,19 @@ fun MessageFeed(
                         listState.animateScrollToItem(lastIdx)
                     }
                 },
-                visualSize = 44.dp,
-                restingRadius = 16.dp,
-                selectedRadius = 22.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                visualSize = 40.dp,
+                restingRadius = 20.dp,
+                selectedRadius = 14.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.primary,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier.testTag("scroll_to_bottom_fab")
             ) { tint ->
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
                     contentDescription = "Прокрутить вниз",
-                    tint = tint
+                    tint = tint,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -1479,7 +1452,10 @@ private fun CompareCandidatePane(
                     color = MaterialTheme.colorScheme.error
                 )
             } else if (candidate.text.isNotBlank()) {
-                StudioMarkdownContent(markdown = candidate.text)
+                StudioMarkdownContent(
+                    markdown = candidate.text,
+                    isStreaming = candidate.isLoading
+                )
             } else if (candidate.isLoading) {
                 Text(
                     text = LocalStudioStrings.current.compareCandidateWaiting,
@@ -1602,7 +1578,6 @@ private fun UserMessageBubble(
             )
         }
         if (showActions) {
-            val userMsgBounce = rememberNeighborBounceState()
             Row(
                 horizontalArrangement = Arrangement.spacedBy((-2).dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1614,32 +1589,19 @@ private fun UserMessageBubble(
                     },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .neighborBounce(userMsgBounce, 0)
-                        .expressivePress(pressedScale = 0.86f)
                         .testTag("copy_user_msg_button")
                 ) {
-                    AnimatedContent(
-                        targetState = copied,
-                        transitionSpec = {
-                            (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
-                                .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
-                        },
-                        label = "userCopyMorph"
-                    ) { isCopied ->
-                        Icon(
-                            imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                            contentDescription = "Копировать запрос",
-                            tint = if (isCopied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = "Копировать запрос",
+                        tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
                 IconButton(
                     onClick = onEdit,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .neighborBounce(userMsgBounce, 1)
-                        .expressivePress(pressedScale = 0.86f)
                         .testTag("edit_user_msg_button")
                 ) {
                     Icon(
@@ -1653,8 +1615,6 @@ private fun UserMessageBubble(
                     onClick = onDelete,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .neighborBounce(userMsgBounce, 2)
-                        .expressivePress(pressedScale = 0.86f)
                         .testTag("delete_user_msg_button")
                 ) {
                     Icon(
@@ -1690,7 +1650,7 @@ private fun CachedImageThumbnailCard(
         value = withContext(Dispatchers.IO) {
             val file = LocalMediaCache.resolveCachedImageFile(context, meta)
             if (file != null) {
-                val bmp = LocalMediaCache.loadThumbnailFromFile(file, maxDimension = 512)
+                val bmp = LocalMediaCache.loadThumbnailFromFile(file)
                 if (bmp != null) {
                     CachedImageLoadState.Loaded(bmp, file)
                 } else {
@@ -1980,7 +1940,6 @@ private fun ModelMessageCard(
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     var copied by remember { mutableStateOf(false) }
-    val actionBounce = rememberNeighborBounceState()
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -1989,23 +1948,12 @@ private fun ModelMessageCard(
         }
     }
 
-    val streamingAurora = if (isStreaming) rememberGeminiAuroraBrush(active = false, alpha = 0.85f) else null
-    val cardBorder = if (streamingAurora != null) {
-        BorderStroke(1.5.dp, streamingAurora)
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    }
-
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = cardBorder,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (compactDensity) 2.dp else 4.dp, vertical = if (compactDensity) 2.dp else 4.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactDensity) 8.dp else 10.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(if (compactDensity) 12.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compactDensity) 8.dp else 10.dp)
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2018,25 +1966,25 @@ private fun ModelMessageCard(
                 ) {
                     val isImageModel = StudioImageModelOption.entries.any { it.modelId == modelId }
                     ExpressiveLivingShapeBadge(
-                        shape = if (isImageModel) ExpressiveShapes.WavyCircle else ExpressiveShapes.Starburst,
+                        shape = ExpressiveShapes.Squircle,
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                        size = 26.dp,
-                        animateRotation = isStreaming,
-                        continuousSpin = isStreaming
+                        size = 24.dp,
+                        animateRotation = false,
+                        continuousSpin = false
                     ) {
                         if (isImageModel) {
                             Icon(
                                 imageVector = Icons.Outlined.AutoFixHigh,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         } else {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_studio_symbol),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -2138,7 +2086,10 @@ private fun ModelMessageCard(
             }
 
             if (text.isNotBlank()) {
-                StudioMarkdownContent(markdown = text)
+                StudioMarkdownContent(
+                    markdown = text,
+                    isStreaming = isStreaming
+                )
             }
 
             if (telemetry != null && (telemetry.groundingSources.isNotEmpty() || telemetry.webSearchQueries.isNotEmpty() || telemetry.retrievedUrls.isNotEmpty())) {
@@ -2229,11 +2180,7 @@ private fun ModelMessageCard(
                 }
             }
             if (!isStreaming) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -2241,33 +2188,22 @@ private fun ModelMessageCard(
                         onClick = onToggleSpeak,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .neighborBounce(actionBounce, 0)
-                            .expressivePress(pressedScale = 0.86f)
                             .testTag("tts_button_$messageId")
                     ) {
-                        AnimatedContent(
-                            targetState = isSpeaking,
-                            transitionSpec = {
-                                (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
-                                    .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
+                        Icon(
+                            imageVector = if (isSpeaking) {
+                                Icons.Outlined.Stop
+                            } else {
+                                Icons.AutoMirrored.Outlined.VolumeUp
                             },
-                            label = "ttsIconMorph"
-                        ) { speaking ->
-                            Icon(
-                                imageVector = if (speaking) {
-                                    Icons.Outlined.Stop
-                                } else {
-                                    Icons.AutoMirrored.Outlined.VolumeUp
-                                },
-                                contentDescription = if (speaking) "Остановить озвучку" else "Озвучить ответ",
-                                tint = if (speaking) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            contentDescription = if (isSpeaking) "Остановить озвучку" else "Озвучить ответ",
+                            tint = if (isSpeaking) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     IconButton(
                         onClick = {
@@ -2276,106 +2212,20 @@ private fun ModelMessageCard(
                         },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .neighborBounce(actionBounce, 1)
-                            .expressivePress(pressedScale = 0.86f)
                             .testTag("copy_model_msg_button_$messageId")
                     ) {
-                        AnimatedContent(
-                            targetState = copied,
-                            transitionSpec = {
-                                (fadeIn() + scaleIn(initialScale = 0.7f, animationSpec = StudioMotion.snappySpring()))
-                                    .togetherWith(fadeOut() + scaleOut(targetScale = 0.7f))
-                            },
-                            label = "copyModelMorph"
-                        ) { isCopied ->
-                            Icon(
-                                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                contentDescription = "Копировать ответ",
-                                tint = if (isCopied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    if (showActions) {
-                        IconButton(
-                            onClick = onBookmark,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .neighborBounce(actionBounce, 2)
-                                .expressivePress(pressedScale = 0.86f)
-                                .testTag("bookmark_model_msg_button_$messageId")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.BookmarkAdd,
-                                contentDescription = "Сохранить ответ в закладки",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                runCatching {
-                                    val intent = LocalMediaCache.createTextShareIntent(
-                                        subject = "Ответ AI Studio",
-                                        content = text
-                                    )
-                                    context.startActivity(Intent.createChooser(intent, "Поделиться ответом"))
-                                }.onFailure { err ->
-                                    Log.w("ModelMessageCard", "Failed to share model message", err)
-                                    Toast.makeText(context, "Не удалось открыть меню отправки", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .neighborBounce(actionBounce, 3)
-                                .expressivePress(pressedScale = 0.86f)
-                                .testTag("share_model_msg_button_$messageId")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = "Поделиться ответом",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onFork,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .neighborBounce(actionBounce, 4)
-                                .expressivePress(pressedScale = 0.86f)
-                                .testTag("fork_model_msg_button_$messageId")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.AltRoute,
-                                contentDescription = "Ответвить чат с этого места",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onInspect,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .neighborBounce(actionBounce, 5)
-                                .expressivePress(pressedScale = 0.86f)
-                                .testTag("inspect_model_msg_button_$messageId")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = "Инспектор ответа и Raw",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = "Копировать ответ",
+                            tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     if (showRegenerate) {
                         IconButton(
                             onClick = onRegenerate,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .neighborBounce(actionBounce, 6)
-                                .expressivePress(pressedScale = 0.86f)
                                 .testTag("regenerate_model_msg_button_$messageId")
                         ) {
                             Icon(
@@ -2387,25 +2237,21 @@ private fun ModelMessageCard(
                         }
                     }
                     if (showActions) {
-                        ExpressiveMorphIconButton(
+                        IconButton(
                             onClick = onOpenActionSheet,
-                            visualSize = 34.dp,
-                            restingRadius = 17.dp,
-                            selectedRadius = 11.dp,
                             modifier = Modifier
-                                .neighborBounce(actionBounce, 7)
+                                .minimumInteractiveComponentSize()
                                 .testTag("more_actions_model_msg_button_$messageId")
-                        ) { tint ->
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.MoreVert,
                                 contentDescription = "Быстрое меню действий",
-                                tint = tint,
-                                modifier = Modifier.size(16.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
-        }
     }
 }

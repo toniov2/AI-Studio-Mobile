@@ -65,9 +65,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,7 +141,9 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
     var selectedFeatureIndex by remember { mutableIntStateOf(0) }
-    val diagnostics = remember(context) { collectAuthDiagnostics(context) }
+    val diagnostics by produceState<AuthDiagnosticInfo?>(initialValue = null, key1 = context) {
+        value = withContext(Dispatchers.IO) { collectAuthDiagnostics(context) }
+    }
     val langBounce = rememberNeighborBounceState()
 
     DisposableEffect(Unit) {
@@ -206,7 +211,7 @@ fun AuthScreen(
                             modifier = Modifier.testTag("auth_beta_badge")
                         )
 
-                        if (diagnostics.sha1MatchesDebugKeystore) {
+                        if (diagnostics?.sha1MatchesDebugKeystore == true) {
                             Surface(
                                 onClick = { showDiagnostics = true },
                                 shape = ExpressiveShapes.Pill,
@@ -432,7 +437,8 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (!diagnostics.sha1MatchesDebugKeystore) {
+                val mismatchDiag = diagnostics
+                if (mismatchDiag != null && !mismatchDiag.sha1MatchesDebugKeystore) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(18.dp),
@@ -450,7 +456,7 @@ fun AuthScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "SHA-1 APK (${diagnostics.appSha1}) ≠ Firebase. Add DEBUG_KEYSTORE_BASE64 to GitHub Secrets and rebuild.",
+                                text = "SHA-1 APK (${mismatchDiag.appSha1}) ≠ Firebase. Add DEBUG_KEYSTORE_BASE64 to GitHub Secrets and rebuild.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -693,8 +699,9 @@ fun AuthScreen(
     }
 
     if (showDiagnostics) {
+        val resolvedInfo = diagnostics ?: remember(context) { collectAuthDiagnostics(context) }
         AuthDiagnosticsDialog(
-            info = diagnostics,
+            info = resolvedInfo,
             blurEnabled = blurEnabled,
             onDismiss = { showDiagnostics = false }
         )

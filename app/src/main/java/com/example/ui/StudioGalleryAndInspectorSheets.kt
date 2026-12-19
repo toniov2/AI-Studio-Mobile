@@ -306,7 +306,7 @@ private fun GalleryThumbCard(
         initialValue = GalleryThumbState.Loading,
         key1 = item.file.absolutePath
     ) {
-        val loaded = LocalMediaCache.loadThumbnailFromFile(item.file, maxDimension = 512)
+        val loaded = LocalMediaCache.loadThumbnailFromFile(item.file)
         value = if (loaded != null) GalleryThumbState.Loaded(loaded) else GalleryThumbState.Failed
     }
 

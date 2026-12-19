@@ -1,180 +1,195 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="dark" data-palette="sapphire">
+<html lang="ru" data-theme="dark" data-palette="lavender">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#07090F" />
-  <title>AI Studio Mobile — Material You Gemini Workspace для Android</title>
+  <meta name="theme-color" content="#0b0a0e" />
+  <title>AI Studio — Material 3 Expressive для Android</title>
   <meta
     name="description"
-    content="Нативный мобильный клиент Google AI Studio на Kotlin и Jetpack Compose Material 3 Expressive: Gemini 4 Hydrogen, AI Studio Build (React / Android / Node.js / Web), Live Preview, Compare A/B и Nano Banana Photo AI."
+    content="Нативный мобильный клиент Google AI Studio на Kotlin и Jetpack Compose Material 3 Expressive. Без API-ключей, подписок и рекламы."
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
   <style>
-    /* ─────────────────────────────────────────────────────────────────
-       Material You / M3 Expressive Dynamic Monet Token System
-       ───────────────────────────────────────────────────────────────── */
+    /* ═══════════════════════════════════════════════════════════════════
+       AI Studio Mobile — Blueprint × Material 3 Expressive Design System
+       ═══════════════════════════════════════════════════════════════════ */
     :root {
-      --font-display: "Google Sans", system-ui, -apple-system, sans-serif;
-      --font-body: "Google Sans", system-ui, -apple-system, sans-serif;
-      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+      --font-display: "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-body: "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-      /* Spring curves aligned with Android StudioMotion tokens */
-      --spring-snappy: cubic-bezier(0.22, 1.32, 0.36, 1);
+      --spring-bounce: cubic-bezier(0.22, 1.38, 0.36, 1);
+      --spring-expressive: cubic-bezier(0.18, 1.24, 0.32, 1);
       --spring-smooth: cubic-bezier(0.2, 0.9, 0.25, 1);
 
-      --radius-pill: 999px;
-      --radius-card: 28px;
-      --radius-card-sm: 20px;
-      --nav-height: 70px;
+      --r-pill: 999px;
+      --r-xl: 32px;
+      --r-lg: 26px;
+      --r-md: 20px;
+      --r-sm: 14px;
     }
 
-    /* Dark Obsidian OLED Palette (matches Theme.kt pure obsidian aesthetic) */
+    /* Dark Obsidian Canvas (matches Blueprint / ttyou.app screenshot) */
     html[data-theme="dark"] {
-      --bg: #050609;
-      --bg-elev: #0c0e14;
-      --surface-1: #10131b;
-      --surface-2: #161a24;
-      --surface-3: #1e2432;
-      --text-1: #f3f5fc;
-      --text-2: #a4aec4;
-      --text-3: #6e7891;
-      --outline: rgba(164, 174, 196, 0.16);
-      --outline-strong: rgba(164, 174, 196, 0.30);
-      --shadow: 0 22px 54px rgba(0, 0, 0, 0.62);
-      --emerald: #34d399;
-      --emerald-bg: rgba(52, 211, 153, 0.14);
+      --bg: #0b0a0e;
+      --bg-soft: #111016;
+      --surface-1: #14131a;
+      --surface-2: #1c1a24;
+      --surface-3: #262331;
+      --glass: rgba(26, 24, 34, 0.62);
+      --glass-strong: rgba(22, 20, 30, 0.82);
+      --text-1: #f5f2fa;
+      --text-2: #b0a9be;
+      --text-3: #7c758b;
+      --line: rgba(235, 224, 255, 0.09);
+      --line-strong: rgba(235, 224, 255, 0.19);
+      --shadow: 0 28px 64px rgba(0, 0, 0, 0.58);
+      --emerald: #5eead4;
+      --emerald-bg: rgba(94, 234, 212, 0.14);
+      --pill-blush-bg: #f6c2d3;
+      --pill-blush-fg: #3b1122;
+      --pill-dark-bg: rgba(255, 255, 255, 0.075);
+      --pill-dark-fg: #d9d3e6;
+      --dusk-warm: rgba(214, 152, 134, 0.15);
     }
 
-    /* Light Material You Clean Palette */
+    /* Light Material You Clean Canvas */
     html[data-theme="light"] {
-      --bg: #f6f8fd;
-      --bg-elev: #ffffff;
+      --bg: #f7f4fc;
+      --bg-soft: #efeaf7;
       --surface-1: #ffffff;
-      --surface-2: #eef2fb;
-      --surface-3: #e3e9f7;
-      --text-1: #111827;
-      --text-2: #4b5565;
-      --text-3: #758196;
-      --outline: rgba(17, 24, 39, 0.10);
-      --outline-strong: rgba(17, 24, 39, 0.22);
-      --shadow: 0 18px 44px rgba(17, 24, 39, 0.08);
-      --emerald: #059669;
-      --emerald-bg: rgba(5, 150, 105, 0.12);
+      --surface-2: #f1ecf8;
+      --surface-3: #e7dff4;
+      --glass: rgba(255, 255, 255, 0.72);
+      --glass-strong: rgba(255, 255, 255, 0.88);
+      --text-1: #181420;
+      --text-2: #544c63;
+      --text-3: #7f768f;
+      --line: rgba(24, 20, 32, 0.09);
+      --line-strong: rgba(24, 20, 32, 0.18);
+      --shadow: 0 20px 52px rgba(45, 29, 80, 0.10);
+      --emerald: #0d9488;
+      --emerald-bg: rgba(13, 148, 136, 0.12);
+      --pill-blush-bg: #ffd9e6;
+      --pill-blush-fg: #54122d;
+      --pill-dark-bg: rgba(24, 20, 32, 0.065);
+      --pill-dark-fg: #352d44;
+      --dusk-warm: rgba(244, 168, 142, 0.22);
     }
 
-    /* Monet Dynamic Color Palettes (Switchable Live like ttyou.app!) */
+    /* Monet Dynamic Palettes (Default: Lavender — exact Blueprint / ttyou.app vibe) */
+    html[data-palette="lavender"] {
+      --primary: #d1bcff;
+      --on-primary: #211044;
+      --primary-container: #382761;
+      --on-primary-container: #ede5ff;
+      --secondary: #f6c2d3;
+      --tertiary: #9fd7ff;
+      --tertiary-container: #1f334b;
+      --on-tertiary-container: #dcf0ff;
+      --hero-glow-a: rgba(162, 132, 232, 0.30);
+      --hero-glow-b: rgba(212, 152, 132, 0.16);
+      --hero-glow-c: rgba(124, 92, 198, 0.22);
+    }
+    html[data-theme="light"][data-palette="lavender"] {
+      --primary: #6750a4;
+      --on-primary: #ffffff;
+      --primary-container: #e8ddff;
+      --on-primary-container: #22005d;
+      --secondary: #c95f86;
+      --tertiary: #2c679c;
+      --tertiary-container: #d8ecff;
+      --on-tertiary-container: #002140;
+      --hero-glow-a: rgba(164, 132, 240, 0.28);
+      --hero-glow-b: rgba(244, 178, 166, 0.24);
+      --hero-glow-c: rgba(190, 170, 255, 0.24);
+    }
+
     html[data-palette="sapphire"] {
-      --primary: #8ab4f8;
+      --primary: #a6c8ff;
       --on-primary: #062148;
-      --primary-container: #1b3b70;
-      --on-primary-container: #d3e3fd;
-      --secondary: #a8c7fa;
-      --tertiary: #c4b5fd;
-      --tertiary-container: #2e2459;
-      --on-tertiary-container: #ede9fe;
-      --coral: #fda4af;
-      --glow-a: rgba(138, 180, 248, 0.16);
-      --glow-b: rgba(196, 181, 253, 0.13);
+      --primary-container: #1b3869;
+      --on-primary-container: #dce8ff;
+      --secondary: #c9bcff;
+      --tertiary: #8ee7dc;
+      --tertiary-container: #143f3d;
+      --on-tertiary-container: #ccfbf1;
+      --hero-glow-a: rgba(96, 154, 250, 0.28);
+      --hero-glow-b: rgba(168, 139, 250, 0.16);
+      --hero-glow-c: rgba(56, 128, 224, 0.20);
     }
     html[data-theme="light"][data-palette="sapphire"] {
       --primary: #1a56db;
       --on-primary: #ffffff;
       --primary-container: #dbe7ff;
-      --on-primary-container: #0c2b6b;
-      --secondary: #3b82f6;
-      --tertiary: #6d28d9;
-      --tertiary-container: #ede9fe;
-      --on-tertiary-container: #2e1065;
-      --coral: #e11d48;
-      --glow-a: rgba(26, 86, 219, 0.11);
-      --glow-b: rgba(109, 40, 217, 0.09);
-    }
-
-    html[data-palette="plum"] {
-      --primary: #d0bcff;
-      --on-primary: #381e72;
-      --primary-container: #4f378b;
-      --on-primary-container: #eaddff;
-      --secondary: #f2b8b5;
-      --tertiary: #7dd3fc;
-      --tertiary-container: #153e59;
-      --on-tertiary-container: #e0f2fe;
-      --coral: #f9a8d4;
-      --glow-a: rgba(208, 188, 255, 0.17);
-      --glow-b: rgba(125, 211, 252, 0.12);
-    }
-    html[data-theme="light"][data-palette="plum"] {
-      --primary: #6750a4;
-      --on-primary: #ffffff;
-      --primary-container: #eaddff;
-      --on-primary-container: #21005d;
-      --secondary: #9c4146;
-      --tertiary: #0284c7;
-      --tertiary-container: #e0f2fe;
-      --on-tertiary-container: #082f49;
-      --coral: #db2777;
-      --glow-a: rgba(103, 80, 164, 0.12);
-      --glow-b: rgba(2, 132, 199, 0.09);
+      --on-primary-container: #082361;
+      --secondary: #6d28d9;
+      --tertiary: #0f766e;
+      --tertiary-container: #ccfbf1;
+      --on-tertiary-container: #042f2e;
+      --hero-glow-a: rgba(96, 154, 250, 0.24);
+      --hero-glow-b: rgba(168, 139, 250, 0.20);
+      --hero-glow-c: rgba(147, 197, 253, 0.24);
     }
 
     html[data-palette="emerald"] {
-      --primary: #6ee7b7;
+      --primary: #89f0c8;
       --on-primary: #033322;
-      --primary-container: #0e4f39;
+      --primary-container: #134a38;
       --on-primary-container: #d1fae5;
-      --secondary: #5eead4;
-      --tertiary: #93c5fd;
-      --tertiary-container: #1c3d69;
-      --on-tertiary-container: #dbeafe;
-      --coral: #fca5a5;
-      --glow-a: rgba(110, 231, 183, 0.16);
-      --glow-b: rgba(147, 197, 253, 0.12);
+      --secondary: #9ad9ff;
+      --tertiary: #cbb8ff;
+      --tertiary-container: #312554;
+      --on-tertiary-container: #ede9fe;
+      --hero-glow-a: rgba(52, 211, 153, 0.24);
+      --hero-glow-b: rgba(125, 211, 252, 0.16);
+      --hero-glow-c: rgba(45, 212, 191, 0.18);
     }
     html[data-theme="light"][data-palette="emerald"] {
       --primary: #047857;
       --on-primary: #ffffff;
-      --primary-container: #d1fae5;
+      --primary-container: #cef8e5;
       --on-primary-container: #022c22;
-      --secondary: #0f766e;
-      --tertiary: #2563eb;
-      --tertiary-container: #dbeafe;
-      --on-tertiary-container: #1e3a8a;
-      --coral: #dc2626;
-      --glow-a: rgba(4, 120, 87, 0.12);
-      --glow-b: rgba(37, 99, 235, 0.08);
-    }
-
-    html[data-palette="coral"] {
-      --primary: #ffb4ab;
-      --on-primary: #520e09;
-      --primary-container: #6b221c;
-      --on-primary-container: #ffdad6;
-      --secondary: #fdba74;
-      --tertiary: #c4b5fd;
-      --tertiary-container: #352961;
-      --on-tertiary-container: #ede9fe;
-      --coral: #fb7185;
-      --glow-a: rgba(255, 180, 171, 0.17);
-      --glow-b: rgba(253, 186, 116, 0.12);
-    }
-    html[data-theme="light"][data-palette="coral"] {
-      --primary: #c0392b;
-      --on-primary: #ffffff;
-      --primary-container: #ffdad6;
-      --on-primary-container: #410002;
-      --secondary: #d97706;
+      --secondary: #0369a1;
       --tertiary: #6d28d9;
       --tertiary-container: #ede9fe;
       --on-tertiary-container: #2e1065;
-      --coral: #e11d48;
-      --glow-a: rgba(192, 57, 43, 0.11);
-      --glow-b: rgba(109, 40, 217, 0.08);
+      --hero-glow-a: rgba(52, 211, 153, 0.24);
+      --hero-glow-b: rgba(125, 211, 252, 0.20);
+      --hero-glow-c: rgba(110, 231, 183, 0.20);
+    }
+
+    html[data-palette="coral"] {
+      --primary: #ffb8b1;
+      --on-primary: #4a0e0b;
+      --primary-container: #632320;
+      --on-primary-container: #ffdad6;
+      --secondary: #fbd09e;
+      --tertiary: #d1bcff;
+      --tertiary-container: #382761;
+      --on-tertiary-container: #ede5ff;
+      --hero-glow-a: rgba(251, 113, 133, 0.24);
+      --hero-glow-b: rgba(251, 191, 36, 0.14);
+      --hero-glow-c: rgba(244, 114, 182, 0.18);
+    }
+    html[data-theme="light"][data-palette="coral"] {
+      --primary: #be3549;
+      --on-primary: #ffffff;
+      --primary-container: #ffdad9;
+      --on-primary-container: #410008;
+      --secondary: #b45309;
+      --tertiary: #6750a4;
+      --tertiary-container: #e8ddff;
+      --on-tertiary-container: #22005d;
+      --hero-glow-a: rgba(251, 113, 133, 0.22);
+      --hero-glow-b: rgba(253, 186, 116, 0.22);
+      --hero-glow-c: rgba(249, 168, 212, 0.20);
     }
 
     * {
@@ -189,71 +204,66 @@
       background: var(--bg);
       color: var(--text-1);
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
 
     body {
+      min-height: 100vh;
       background: var(--bg);
       color: var(--text-1);
-      line-height: 1.6;
+      line-height: 1.55;
       overflow-x: hidden;
-      transition: background-color 280ms ease, color 280ms ease;
+      transition: background-color 320ms ease, color 260ms ease;
     }
 
-    a {
-      color: inherit;
-      text-decoration: none;
-    }
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 
-    button {
-      font: inherit;
-      color: inherit;
-      border: 0;
-      background: none;
-      cursor: pointer;
-    }
-
-    /* Ambient Tonal Canvas (Zero heavy blur filter passes, pure radial tonal fields) */
-    .ambient-stage {
+    /* ── Atmospheric Dusk Backdrop (exact Blueprint / ttyou.app mood) ─ */
+    .atmosphere {
       position: fixed;
       inset: 0;
-      pointer-events: none;
       z-index: 0;
+      pointer-events: none;
       overflow: hidden;
     }
 
-    .ambient-orb {
+    .atmosphere::before {
+      content: "";
       position: absolute;
-      border-radius: 50%;
-      will-change: transform;
-      transition: background 380ms ease;
+      inset: -12% -10% 35% -10%;
+      background:
+        radial-gradient(56% 52% at 50% 38%, var(--hero-glow-a) 0%, transparent 72%),
+        radial-gradient(40% 42% at 86% 62%, var(--hero-glow-b) 0%, transparent 72%),
+        radial-gradient(38% 36% at 14% 58%, var(--hero-glow-c) 0%, transparent 74%);
+      transition: background 450ms ease;
+      animation: duskBreath 14s ease-in-out infinite alternate;
     }
 
-    .ambient-orb--a {
-      width: 680px;
-      height: 680px;
-      top: -220px;
-      right: -140px;
-      background: radial-gradient(circle, var(--glow-a) 0%, transparent 68%);
-      animation: orbFloatA 16s ease-in-out infinite alternate;
-    }
-
-    .ambient-orb--b {
-      width: 620px;
-      height: 620px;
-      bottom: -240px;
-      left: -180px;
-      background: radial-gradient(circle, var(--glow-b) 0%, transparent 70%);
-      animation: orbFloatB 19s ease-in-out infinite alternate;
-    }
-
-    @keyframes orbFloatA {
+    @keyframes duskBreath {
       0% { transform: translate3d(0, 0, 0) scale(1); }
-      100% { transform: translate3d(-44px, 38px, 0) scale(1.07); }
+      100% { transform: translate3d(0, 18px, 0) scale(1.05); }
     }
 
-    @keyframes orbFloatB {
-      0% { transform: translate3d(0, 0, 0) scale(1); }
-      100% { transform: translate3d(48px, -36px, 0) scale(1.05); }
+    /* Subtle drifting edge-anchored M3 Expressive silhouettes */
+    .edge-shape {
+      position: fixed;
+      pointer-events: none;
+      z-index: 0;
+      color: var(--primary);
+      opacity: 0.065;
+      transition: color 400ms ease, opacity 300ms ease;
+    }
+    html[data-theme="light"] .edge-shape { opacity: 0.11; }
+    .edge-shape--tl { width: 220px; height: 220px; top: 80px; left: -90px; animation: slowSpin 38s linear infinite; }
+    .edge-shape--tr { width: 250px; height: 250px; top: 200px; right: -105px; animation: slowSpinRev 44s linear infinite; }
+    .edge-shape--bl { width: 200px; height: 200px; bottom: -75px; left: 4%; animation: gentleFloat 12s ease-in-out infinite alternate; }
+
+    @keyframes slowSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes slowSpinRev { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+    @keyframes gentleFloat {
+      from { transform: translate3d(0, 0, 0) rotate(-6deg); }
+      to { transform: translate3d(18px, -20px, 0) rotate(10deg); }
     }
 
     .container {
@@ -262,640 +272,808 @@
       width: 100%;
       max-width: 1180px;
       margin: 0 auto;
-      padding: 0 22px;
+      padding: 0 24px;
     }
 
-    /* ── Floating Material You Navbar ───────────────────────────── */
-    .nav-wrap {
+    /* ── Minimal Blueprint Top Navigation Bar ─────────────────────── */
+    .topbar {
       position: sticky;
-      top: 14px;
-      z-index: 50;
-      padding: 0 16px;
-      margin-top: 14px;
+      top: 0;
+      z-index: 60;
+      width: 100%;
+      padding: 16px 28px;
+      transition: background-color 240ms ease, border-color 240ms ease, backdrop-filter 240ms ease;
+      border-bottom: 1px solid transparent;
     }
 
-    .navbar {
-      max-width: 1160px;
+    .topbar.is-scrolled {
+      background: var(--glass-strong);
+      border-bottom-color: var(--line);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    .topbar-inner {
+      max-width: 1240px;
       margin: 0 auto;
-      min-height: 64px;
-      padding: 8px 12px 8px 16px;
-      border-radius: var(--radius-pill);
-      background: var(--surface-1);
-      border: 1px solid var(--outline);
-      box-shadow: var(--shadow);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      transition: background-color 260ms ease, border-color 260ms ease;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 11px;
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: 1.05rem;
-      letter-spacing: -0.02em;
-      flex-shrink: 0;
-    }
-
-    .brand-mark {
-      width: 38px;
-      height: 38px;
-      border-radius: 13px;
-      background: #0a0d14;
-      border: 1px solid var(--outline-strong);
       display: grid;
-      place-items: center;
-      transition: transform 320ms var(--spring-snappy), border-radius 260ms var(--spring-snappy);
-    }
-
-    .brand:hover .brand-mark {
-      transform: scale(1.06) rotate(-4deg);
-      border-radius: 50%;
-    }
-
-    .brand-badge {
-      font-family: var(--font-display);
-      font-size: 0.72rem;
-      font-weight: 700;
-      padding: 3px 9px;
-      border-radius: var(--radius-pill);
-      background: var(--tertiary-container);
-      color: var(--on-tertiary-container);
-      letter-spacing: 0.02em;
-    }
-
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .nav-link {
-      padding: 8px 14px;
-      border-radius: var(--radius-pill);
-      font-family: var(--font-display);
-      font-weight: 600;
-      font-size: 0.88rem;
-      color: var(--text-2);
-      transition:
-        background-color 180ms ease,
-        color 180ms ease,
-        border-radius 240ms var(--spring-snappy),
-        transform 240ms var(--spring-snappy);
-    }
-
-    .nav-link:hover {
-      background: var(--surface-2);
-      color: var(--text-1);
-      border-radius: 13px;
-    }
-
-    .nav-controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    /* Monet Palette Swatches inside Navbar */
-    .monet-dots {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 5px 8px;
-      border-radius: var(--radius-pill);
-      background: var(--surface-2);
-      border: 1px solid var(--outline);
-    }
-
-    .monet-dot {
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      position: relative;
-      transition: transform 240ms var(--spring-snappy), box-shadow 220ms ease;
-    }
-
-    .monet-dot:hover {
-      transform: scale(1.18);
-    }
-
-    .monet-dot[aria-pressed="true"] {
-      transform: scale(1.16);
-      box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--text-1);
-    }
-
-    .monet-dot--sapphire { background: #6ea8fe; }
-    .monet-dot--plum     { background: #c4a7ff; }
-    .monet-dot--emerald  { background: #4ade80; }
-    .monet-dot--coral    { background: #fb7185; }
-
-    /* Morphing Pill / Squircle Icon & Text Buttons */
-    .morph-icon-btn {
-      width: 42px;
-      height: 42px;
-      border-radius: var(--radius-pill);
-      background: var(--surface-2);
-      border: 1px solid var(--outline);
-      display: grid;
-      place-items: center;
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 0.78rem;
-      color: var(--text-1);
-      transition:
-        transform 260ms var(--spring-snappy),
-        border-radius 240ms var(--spring-snappy),
-        background-color 180ms ease;
-    }
-
-    .morph-icon-btn:hover {
-      background: var(--surface-3);
-      border-radius: 13px;
-      transform: scale(1.04);
-    }
-
-    .morph-icon-btn:active {
-      transform: scale(0.92);
-      border-radius: 11px;
-    }
-
-    .btn-morph {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 9px;
-      padding: 13px 24px;
-      border-radius: var(--radius-pill);
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 0.95rem;
-      letter-spacing: -0.01em;
-      transition:
-        transform 280ms var(--spring-snappy),
-        border-radius 240ms var(--spring-snappy),
-        background-color 220ms ease,
-        box-shadow 220ms ease;
-    }
-
-    .btn-morph:hover {
-      border-radius: 15px;
-      transform: translateY(-2px);
-    }
-
-    .btn-morph:active {
-      border-radius: 12px;
-      transform: scale(0.95);
-    }
-
-    .btn-morph--primary {
-      background: var(--primary);
-      color: var(--on-primary);
-      box-shadow: 0 10px 28px var(--glow-a);
-    }
-
-    .btn-morph--tonal {
-      background: var(--primary-container);
-      color: var(--on-primary-container);
-      border: 1px solid var(--outline);
-    }
-
-    .btn-morph--outlined {
-      background: var(--surface-1);
-      color: var(--text-1);
-      border: 1px solid var(--outline-strong);
-    }
-
-    .btn-morph--sm {
-      padding: 9px 16px;
-      font-size: 0.85rem;
-    }
-
-    /* ── Hero Section ───────────────────────────────────────────── */
-    .hero {
-      padding: 54px 0 64px;
-      display: grid;
-      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-      gap: 48px;
-      align-items: center;
-    }
-
-    .hero-pills {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 22px;
-    }
-
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 7px 14px;
-      border-radius: var(--radius-pill);
-      background: var(--tertiary-container);
-      color: var(--on-tertiary-container);
-      border: 1px solid var(--outline);
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 0.80rem;
-    }
-
-    .pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--emerald);
-      animation: dotPulse 1.8s ease-in-out infinite;
-    }
-
-    @keyframes dotPulse {
-      0%, 100% { transform: scale(0.85); opacity: 0.72; }
-      50% { transform: scale(1.25); opacity: 1; }
-    }
-
-    .version-chip {
-      padding: 7px 13px;
-      border-radius: var(--radius-pill);
-      background: var(--emerald-bg);
-      color: var(--emerald);
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 0.78rem;
-      border: 1px solid rgba(52, 211, 153, 0.25);
-    }
-
-    .hero-title {
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: clamp(2.25rem, 4.7vw, 3.65rem);
-      line-height: 1.07;
-      letter-spacing: -0.035em;
-      margin-bottom: 18px;
-    }
-
-    .hero-title .accent {
-      background: linear-gradient(125deg, var(--primary), var(--tertiary));
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-
-    .hero-subtitle {
-      font-size: 1.06rem;
-      line-height: 1.65;
-      color: var(--text-2);
-      max-width: 56ch;
-      margin-bottom: 28px;
-    }
-
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 26px;
-    }
-
-    .hero-specs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .spec-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 7px 13px;
-      border-radius: 14px;
-      background: var(--surface-1);
-      border: 1px solid var(--outline);
-      color: var(--text-2);
-      font-size: 0.82rem;
-      font-weight: 600;
-    }
-
-    /* ── Interactive Android Device Mockup (ttyou.app signature) ─── */
-    .device-stage {
-      position: relative;
-      display: flex;
-      flex-direction: column;
+      grid-template-columns: 1fr auto 1fr;
       align-items: center;
       gap: 16px;
     }
 
-    .device-halo {
-      position: absolute;
-      width: 340px;
-      height: 340px;
-      border-radius: 50%;
-      background: radial-gradient(circle, var(--glow-a) 0%, transparent 70%);
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      pointer-events: none;
-      animation: haloBreath 4.2s ease-in-out infinite alternate;
-    }
-
-    @keyframes haloBreath {
-      0% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.8; }
-      100% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
-    }
-
-    .phone-frame {
-      position: relative;
-      width: 100%;
-      max-width: 348px;
-      border-radius: 42px;
-      padding: 12px;
-      background: var(--surface-2);
-      border: 1.5px solid var(--outline-strong);
-      box-shadow: var(--shadow);
-      transition: transform 420ms var(--spring-smooth), background-color 260ms ease;
-    }
-
-    .phone-frame:hover {
-      transform: translateY(-4px);
-    }
-
-    .phone-screen {
-      border-radius: 32px;
-      background: var(--bg);
-      border: 1px solid var(--outline);
-      overflow: hidden;
-      min-height: 520px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 14px;
-      gap: 12px;
-      transition: background-color 260ms ease;
-    }
-
-    .phone-statusbar {
-      display: flex;
+    .brand {
+      justify-self: start;
+      display: inline-flex;
       align-items: center;
-      justify-content: space-between;
-      font-size: 0.72rem;
+      gap: 10px;
       font-weight: 700;
-      color: var(--text-2);
-      padding: 0 4px;
+      font-size: 1.02rem;
+      letter-spacing: -0.02em;
     }
 
-    .phone-topbar {
+    .brand-flower {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      color: var(--primary);
+      position: relative;
+      transition: transform 420ms var(--spring-bounce);
+    }
+
+    .brand:hover .brand-flower {
+      transform: rotate(45deg) scale(1.1);
+    }
+
+    .brand-flower svg.bg-shape {
+      width: 32px;
+      height: 32px;
+      display: block;
+    }
+
+    .brand-flower svg.inner-spark {
+      position: absolute;
+      width: 15px;
+      height: 15px;
+      color: var(--on-primary);
+    }
+
+    .nav-center {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 20px;
-      background: var(--surface-1);
-      border: 1px solid var(--outline);
+      gap: 6px;
     }
 
-    .phone-model-pill {
+    .nav-link {
+      padding: 8px 13px;
+      border-radius: var(--r-pill);
+      font-size: 0.90rem;
+      font-weight: 500;
+      color: var(--text-2);
+      transition:
+        color 180ms ease,
+        background-color 180ms ease,
+        border-radius 260ms var(--spring-bounce),
+        transform 220ms var(--spring-bounce);
+    }
+
+    .nav-link:hover {
+      color: var(--text-1);
+      background: var(--pill-dark-bg);
+      border-radius: 12px;
+    }
+
+    .nav-right {
+      justify-self: end;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Language Dropdown Pill ("RU v" style from screenshot) */
+    .lang-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-family: var(--font-display);
-      font-size: 0.78rem;
-      font-weight: 800;
-      color: var(--on-primary-container);
-      background: var(--primary-container);
-      padding: 5px 11px;
-      border-radius: var(--radius-pill);
-    }
-
-    .phone-screen-body {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      animation: panelFade 280ms var(--spring-smooth);
-    }
-
-    @keyframes panelFade {
-      from { opacity: 0; transform: translateY(8px) scale(0.985); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-
-    .mock-card {
-      border-radius: 20px;
-      padding: 13px;
-      background: var(--surface-1);
-      border: 1px solid var(--outline);
-    }
-
-    .mock-card--accent {
-      background: linear-gradient(135deg, var(--primary-container), var(--tertiary-container));
-      color: var(--on-primary-container);
-      border: 1px solid var(--outline);
-    }
-
-    .mock-user-bubble {
-      align-self: flex-end;
-      max-width: 86%;
-      padding: 10px 14px;
-      border-radius: 18px 18px 6px 18px;
-      background: var(--primary);
-      color: var(--on-primary);
-      font-size: 0.82rem;
+      height: 38px;
+      padding: 0 13px;
+      border-radius: var(--r-pill);
+      background: var(--pill-dark-bg);
+      border: 1px solid var(--line);
+      font-size: 0.84rem;
       font-weight: 600;
-    }
-
-    .mock-ai-bubble {
-      padding: 12px;
-      border-radius: 18px;
-      background: var(--surface-1);
-      border: 1px solid var(--outline);
-      font-size: 0.80rem;
       color: var(--text-1);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      transition: transform 240ms var(--spring-bounce), border-radius 240ms var(--spring-bounce), background-color 180ms ease;
     }
 
-    .mock-code {
-      font-family: var(--font-mono);
-      font-size: 0.71rem;
-      line-height: 1.5;
-      padding: 10px;
-      border-radius: 12px;
-      background: var(--surface-2);
-      color: var(--primary);
-      overflow-x: auto;
+    .lang-pill:hover {
+      background: var(--surface-3);
+      border-radius: 13px;
     }
 
-    .phone-composer {
-      display: flex;
+    .lang-pill:active {
+      transform: scale(0.94);
+    }
+
+    /* Signature Dual Sun/Moon Theme Pill Toggle (exact match to screenshot!) */
+    .theme-pill-group {
+      display: inline-flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 7px 8px 7px 14px;
-      border-radius: 24px;
-      background: var(--surface-1);
-      border: 1px solid var(--outline-strong);
-      font-size: 0.78rem;
-      color: var(--text-3);
+      height: 38px;
+      padding: 3px;
+      border-radius: var(--r-pill);
+      background: var(--pill-dark-bg);
+      border: 1px solid var(--line);
+      gap: 2px;
     }
 
-    .phone-send {
-      width: 34px;
-      height: 34px;
+    .theme-opt {
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
-      background: var(--primary);
-      color: var(--on-primary);
       display: grid;
       place-items: center;
-      flex-shrink: 0;
-    }
-
-    /* Connected M3 Segmented Switcher below Device */
-    .device-tabs {
-      display: inline-flex;
-      gap: 4px;
-      padding: 4px;
-      border-radius: var(--radius-pill);
-      background: var(--surface-1);
-      border: 1px solid var(--outline);
-      flex-wrap: wrap;
-      justify-content: center;
-    }
-
-    .device-tab {
-      padding: 8px 14px;
-      border-radius: var(--radius-pill);
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 0.80rem;
       color: var(--text-2);
       transition:
-        background-color 200ms ease,
-        color 200ms ease,
-        border-radius 240ms var(--spring-snappy),
-        transform 220ms var(--spring-snappy);
+        background-color 240ms ease,
+        color 240ms ease,
+        transform 280ms var(--spring-bounce),
+        border-radius 260ms var(--spring-bounce);
     }
 
-    .device-tab:hover {
+    .theme-opt:hover {
       color: var(--text-1);
-      border-radius: 12px;
     }
 
-    .device-tab[aria-selected="true"] {
+    .theme-opt[aria-pressed="true"] {
       background: var(--primary);
       color: var(--on-primary);
-      border-radius: var(--radius-pill);
+      transform: scale(1.04);
     }
 
-    /* ── Sections Common ────────────────────────────────────────── */
+    .theme-opt:active {
+      transform: scale(0.88);
+    }
+
+    /* ── Centered Full-Bleed Hero (exact ttyou.app Blueprint match) ─ */
+    .hero {
+      position: relative;
+      z-index: 1;
+      min-height: calc(86vh - 70px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 48px 24px 64px;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    /* Exact 3-Pill Metadata Row: Lavender / Blush / Translucent Dark */
+    .hero-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 28px;
+    }
+
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--r-pill);
+      font-size: 0.80rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      transition: transform 280ms var(--spring-bounce), border-radius 260ms var(--spring-bounce);
+    }
+
+    .meta-pill:hover {
+      transform: translateY(-2px) scale(1.04);
+      border-radius: 10px;
+    }
+
+    .meta-pill--primary {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+
+    .meta-pill--blush {
+      background: var(--pill-blush-bg);
+      color: var(--pill-blush-fg);
+    }
+
+    .meta-pill--muted {
+      background: var(--pill-dark-bg);
+      color: var(--pill-dark-fg);
+      border: 1px solid var(--line);
+    }
+
+    .hero-headline {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(2.75rem, 6.9vw, 5.25rem);
+      line-height: 1.03;
+      letter-spacing: -0.042em;
+      color: var(--text-1);
+      max-width: 14ch;
+      margin-bottom: 20px;
+    }
+
+    .hero-tagline {
+      font-size: clamp(1rem, 1.8vw, 1.15rem);
+      font-weight: 400;
+      color: var(--text-2);
+      max-width: 50ch;
+      margin-bottom: 34px;
+      line-height: 1.5;
+    }
+
+    /* Exact Dual CTA Pair: Glass Pill + Pastel Lavender Solid Pill */
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 42px;
+    }
+
+    .btn-m3 {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      height: 52px;
+      padding: 0 26px;
+      border-radius: var(--r-pill);
+      font-family: var(--font-display);
+      font-size: 0.96rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      transition:
+        transform 300ms var(--spring-bounce),
+        border-radius 260ms var(--spring-bounce),
+        background-color 220ms ease,
+        border-color 220ms ease,
+        box-shadow 220ms ease;
+    }
+
+    .btn-m3:hover {
+      border-radius: 16px;
+      transform: translateY(-2px);
+    }
+
+    .btn-m3:active {
+      border-radius: 12px;
+      transform: scale(0.95);
+    }
+
+    .btn-m3--primary {
+      background: var(--primary);
+      color: var(--on-primary);
+      box-shadow: 0 12px 32px var(--hero-glow-a);
+    }
+
+    .btn-m3--glass {
+      background: var(--pill-dark-bg);
+      color: var(--text-1);
+      border: 1px solid var(--line-strong);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .btn-m3--tonal {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border: 1px solid var(--line);
+    }
+
+    /* Quick scroll hint pill */
+    .scroll-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.80rem;
+      color: var(--text-3);
+      padding: 7px 14px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--line);
+      background: var(--pill-dark-bg);
+      transition: color 180ms ease, border-color 180ms ease;
+    }
+    .scroll-hint:hover {
+      color: var(--text-1);
+      border-color: var(--line-strong);
+    }
+
+    /* ── Sections Shared ──────────────────────────────────────────── */
     .section {
-      padding: 72px 0 24px;
+      position: relative;
+      z-index: 1;
+      padding: 76px 0 16px;
     }
 
     .section-head {
-      max-width: 720px;
-      margin-bottom: 34px;
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 40px;
     }
 
-    .section-eyebrow {
+    .section-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 12px;
-      border-radius: var(--radius-pill);
+      gap: 7px;
+      padding: 6px 14px;
+      border-radius: var(--r-pill);
       background: var(--primary-container);
       color: var(--on-primary-container);
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: 0.74rem;
-      letter-spacing: 0.05em;
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
       text-transform: uppercase;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
 
     .section-title {
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: clamp(1.75rem, 3.2vw, 2.5rem);
-      line-height: 1.15;
-      letter-spacing: -0.03em;
-      margin-bottom: 10px;
+      font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+      margin-bottom: 12px;
     }
 
     .section-desc {
       color: var(--text-2);
       font-size: 1rem;
+      line-height: 1.6;
     }
 
-    /* ── Bento Feature Grid ─────────────────────────────────────── */
-    .bento-grid {
+    /* ── Interactive Android 16 System Bars Showcase (2nd screenshot!) ── */
+    .showcase-wrap {
+      border-radius: 36px;
+      background:
+        radial-gradient(65% 80% at 50% 0%, var(--hero-glow-a) 0%, transparent 72%),
+        var(--surface-1);
+      border: 1px solid var(--line);
+      padding: 40px 28px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 40px;
+      align-items: center;
+    }
+
+    .device-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .a16-phone {
+      width: 100%;
+      max-width: 342px;
+      border-radius: 42px;
+      padding: 10px;
+      background: var(--surface-2);
+      border: 1.5px solid var(--line-strong);
+      box-shadow: var(--shadow);
+      transition: transform 380ms var(--spring-smooth);
+    }
+
+    .a16-screen {
+      border-radius: 32px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      overflow: hidden;
+      min-height: 500px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 14px 10px;
+      gap: 10px;
+    }
+
+    /* Authentic Android 16 Status Bar (from Blueprint screenshot #1!) */
+    .a16-statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 6px 4px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: var(--text-1);
+    }
+
+    .a16-status-icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .a16-battery {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 15px;
+      padding: 0 4px;
+      border-radius: 5px;
+      background: var(--text-1);
+      color: var(--bg);
+      font-size: 0.62rem;
+      font-weight: 800;
+      line-height: 1;
+      position: relative;
+    }
+
+    .a16-battery::after {
+      content: "";
+      position: absolute;
+      right: -2.5px;
+      top: 4.5px;
+      width: 2px;
+      height: 6px;
+      border-radius: 0 2px 2px 0;
+      background: var(--text-1);
+      opacity: 0.75;
+    }
+
+    .a16-appbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 20px;
+      background: var(--surface-1);
+      border: 1px solid var(--line);
+    }
+
+    .a16-model-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: var(--r-pill);
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+
+    .a16-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: panelPop 280ms var(--spring-smooth);
+    }
+
+    @keyframes panelPop {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .mock-tile {
+      padding: 12px 13px;
+      border-radius: 18px;
+      background: var(--surface-1);
+      border: 1px solid var(--line);
+      font-size: 0.80rem;
+    }
+
+    .mock-tile--tint {
+      background: linear-gradient(135deg, var(--primary-container), var(--tertiary-container));
+      color: var(--on-primary-container);
+    }
+
+    .mock-user {
+      align-self: flex-end;
+      max-width: 86%;
+      padding: 9px 13px;
+      border-radius: 18px 18px 6px 18px;
+      background: var(--primary);
+      color: var(--on-primary);
+      font-size: 0.80rem;
+      font-weight: 600;
+    }
+
+    .mock-code {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      line-height: 1.5;
+      padding: 9px 10px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      color: var(--primary);
+      margin-top: 7px;
+      overflow-x: auto;
+    }
+
+    .a16-composer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 7px 6px 14px;
+      border-radius: var(--r-pill);
+      background: var(--surface-1);
+      border: 1px solid var(--line-strong);
+      font-size: 0.78rem;
+      color: var(--text-3);
+    }
+
+    .a16-send {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: var(--on-primary);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+    }
+
+    /* Authentic Android 16 Gesture Navigation Bar */
+    .a16-navbar {
+      display: flex;
+      justify-content: center;
+      padding-top: 2px;
+    }
+    .a16-gesture-pill {
+      width: 108px;
+      height: 4px;
+      border-radius: var(--r-pill);
+      background: var(--text-1);
+      opacity: 0.62;
+    }
+
+    /* Connected M3 Expressive Mode Switcher */
+    .mode-switcher {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .mode-item {
+      width: 100%;
+      text-align: left;
+      padding: 18px 20px;
+      border-radius: 18px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      transition:
+        transform 280ms var(--spring-bounce),
+        border-radius 260ms var(--spring-bounce),
+        background-color 220ms ease,
+        border-color 220ms ease;
+    }
+
+    .mode-item:first-child { border-radius: 26px 26px 12px 12px; }
+    .mode-item:nth-child(2),
+    .mode-item:nth-child(3) { border-radius: 12px; }
+    .mode-item:last-child { border-radius: 12px 12px 26px 26px; }
+
+    .mode-item:hover {
+      border-color: var(--line-strong);
+      transform: translateX(4px);
+    }
+
+    .mode-item[aria-selected="true"] {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border-color: var(--primary);
+      border-radius: 26px;
+    }
+
+    .mode-badge {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      position: relative;
+      color: var(--surface-3);
+      transition: transform 360ms var(--spring-bounce), color 220ms ease;
+    }
+
+    .mode-item[aria-selected="true"] .mode-badge {
+      color: var(--primary);
+      transform: rotate(18deg) scale(1.06);
+    }
+
+    .mode-badge svg.shape-bg { width: 44px; height: 44px; display: block; }
+    .mode-badge span.glyph {
+      position: absolute;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-1);
+    }
+    .mode-item[aria-selected="true"] .mode-badge span.glyph {
+      color: var(--on-primary);
+    }
+
+    .mode-item strong { display: block; font-size: 1rem; margin-bottom: 2px; }
+    .mode-item small { color: var(--text-2); font-size: 0.86rem; line-height: 1.4; display: block; }
+    .mode-item[aria-selected="true"] small { color: var(--on-primary-container); opacity: 0.85; }
+
+    /* ── Material 3 Expressive Shapes & Motion Playground ─────────── */
+    .shapes-stage {
+      border-radius: 34px;
+      background: var(--surface-1);
+      border: 1px solid var(--line);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .shapes-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .shape-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 18px 10px;
+      border-radius: 22px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+      transition:
+        transform 360ms var(--spring-bounce),
+        border-radius 280ms var(--spring-bounce),
+        border-color 220ms ease,
+        background-color 220ms ease;
+    }
+
+    .shape-tile:hover {
+      border-color: var(--primary);
+      border-radius: 28px;
+      background: var(--surface-3);
+      transform: translateY(-4px);
+    }
+
+    .shape-tile.is-popped {
+      transform: scale(0.92);
+      border-radius: 14px;
+      background: var(--primary-container);
+      border-color: var(--primary);
+    }
+
+    .shape-svg-wrap {
+      width: 64px;
+      height: 64px;
+      display: grid;
+      place-items: center;
+      transition: transform 520ms var(--spring-bounce);
+    }
+
+    .shape-tile:hover .shape-svg-wrap {
+      transform: rotate(22deg) scale(1.1);
+    }
+
+    .shape-tile.is-spinning .shape-svg-wrap {
+      transform: rotate(180deg) scale(1.14);
+    }
+
+    .shape-tile span.name {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-2);
+      text-align: center;
+    }
+
+    /* Interactive Neighbor Wave & Morph Bar */
+    .spring-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 20px;
+      border-radius: 24px;
+      background: var(--surface-2);
+      border: 1px solid var(--line);
+    }
+
+    .wave-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .wave-btn {
+      padding: 11px 18px;
+      background: var(--surface-3);
+      color: var(--text-1);
+      font-size: 0.86rem;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      transition:
+        transform 340ms var(--spring-bounce),
+        border-radius 280ms var(--spring-bounce),
+        background-color 220ms ease,
+        color 220ms ease;
+    }
+
+    .wave-btn:first-child { border-radius: 22px 8px 8px 22px; }
+    .wave-btn:last-child { border-radius: 8px 22px 22px 8px; }
+    .wave-btn.is-active {
+      background: var(--primary);
+      color: var(--on-primary);
+      border-radius: 999px;
+      border-color: transparent;
+    }
+    .wave-btn.is-neighbor {
+      transform: translateY(-4px) scale(1.04);
+      border-radius: 14px;
+    }
+
+    /* ── Bento Features Grid ──────────────────────────────────────── */
+    .bento {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
+      gap: 14px;
     }
 
     .bento-card {
-      position: relative;
-      border-radius: var(--radius-card);
-      background: var(--surface-1);
-      border: 1px solid var(--outline);
       padding: 24px;
+      border-radius: 28px;
+      background: var(--surface-1);
+      border: 1px solid var(--line);
       display: flex;
       flex-direction: column;
       gap: 14px;
       transition:
-        transform 320ms var(--spring-snappy),
-        border-color 220ms ease,
-        background-color 240ms ease,
-        border-radius 280ms var(--spring-snappy);
+        transform 320ms var(--spring-bounce),
+        border-radius 280ms var(--spring-bounce),
+        border-color 220ms ease;
     }
 
     .bento-card:hover {
       transform: translateY(-4px);
-      border-color: var(--outline-strong);
       border-radius: 22px;
+      border-color: var(--line-strong);
     }
 
-    .bento-card--wide {
-      grid-column: span 2;
-    }
+    .bento-card--wide { grid-column: span 2; }
 
-    .bento-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 17px;
-      background: var(--primary-container);
-      color: var(--on-primary-container);
+    .bento-shape-icon {
+      width: 52px;
+      height: 52px;
+      position: relative;
       display: grid;
       place-items: center;
-      font-size: 1.25rem;
-      transition: transform 320ms var(--spring-snappy), border-radius 260ms var(--spring-snappy);
+      color: var(--primary-container);
+      transition: transform 380ms var(--spring-bounce);
     }
-
-    .bento-card:hover .bento-icon {
-      border-radius: 50%;
-      transform: rotate(-6deg) scale(1.06);
+    .bento-card:hover .bento-shape-icon {
+      transform: rotate(-18deg) scale(1.1);
     }
-
-    .bento-icon--tertiary {
-      background: var(--tertiary-container);
-      color: var(--on-tertiary-container);
-    }
-
-    .bento-icon--emerald {
-      background: var(--emerald-bg);
-      color: var(--emerald);
+    .bento-shape-icon svg.shape-bg { width: 52px; height: 52px; }
+    .bento-shape-icon span.glyph {
+      position: absolute;
+      font-size: 1.15rem;
+      color: var(--on-primary-container);
     }
 
     .bento-card h3 {
-      font-family: var(--font-display);
-      font-weight: 800;
       font-size: 1.15rem;
+      font-weight: 700;
       letter-spacing: -0.02em;
     }
 
@@ -905,149 +1083,226 @@
       line-height: 1.58;
     }
 
-    .chip-row {
+    .tag-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 6px;
       margin-top: auto;
       padding-top: 6px;
     }
 
-    .mini-chip {
-      font-family: var(--font-mono);
-      font-size: 0.74rem;
-      font-weight: 700;
-      padding: 5px 10px;
-      border-radius: var(--radius-pill);
+    .tag {
+      padding: 5px 11px;
+      border-radius: var(--r-pill);
       background: var(--surface-2);
-      border: 1px solid var(--outline);
-      color: var(--text-1);
+      border: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-2);
     }
 
-    /* ── Material You Customization Showcase ────────────────────── */
-    .monet-panel {
+    /* ── Monet Palette Live Switcher ──────────────────────────────── */
+    .monet-strip {
       border-radius: 32px;
       background: var(--surface-1);
-      border: 1px solid var(--outline);
+      border: 1px solid var(--line);
       padding: 28px;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
       gap: 28px;
       align-items: center;
     }
 
-    .palette-cards {
+    .palette-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
     }
 
-    .palette-card {
-      padding: 14px;
-      border-radius: 20px;
-      background: var(--surface-2);
-      border: 1.5px solid var(--outline);
+    .pal-btn {
       display: flex;
       align-items: center;
       gap: 12px;
+      padding: 14px 16px;
+      border-radius: 20px;
+      background: var(--surface-2);
+      border: 1.5px solid var(--line);
       text-align: left;
-      transition:
-        transform 260ms var(--spring-snappy),
-        border-color 200ms ease,
-        border-radius 240ms var(--spring-snappy);
+      transition: transform 280ms var(--spring-bounce), border-radius 240ms var(--spring-bounce), border-color 200ms ease, background-color 200ms ease;
     }
 
-    .palette-card:hover {
-      transform: translateY(-2px);
-      border-radius: 15px;
-    }
-
-    .palette-card[aria-pressed="true"] {
-      border-color: var(--primary);
+    .pal-btn:hover { transform: translateY(-2px); border-radius: 14px; }
+    .pal-btn[aria-pressed="true"] {
       background: var(--primary-container);
       color: var(--on-primary-container);
+      border-color: var(--primary);
+      border-radius: 26px;
     }
 
-    .palette-swatch {
-      width: 30px;
-      height: 30px;
-      border-radius: 11px;
+    .pal-orb {
+      width: 34px;
+      height: 34px;
       flex-shrink: 0;
+      border-radius: 12px;
+      transition: border-radius 280ms var(--spring-bounce);
+    }
+    .pal-btn[aria-pressed="true"] .pal-orb { border-radius: 50%; }
+
+    /* ── Open-Source Libraries Explorer ───────────────────────────── */
+    .lib-filters {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 24px;
     }
 
-    /* ── Models & Spark Quota Table ─────────────────────────────── */
-    .table-card {
-      border-radius: var(--radius-card);
+    .filter-pill {
+      padding: 9px 17px;
+      border-radius: var(--r-pill);
       background: var(--surface-1);
-      border: 1px solid var(--outline);
-      overflow-x: auto;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      min-width: 640px;
-    }
-
-    th, td {
-      padding: 16px 20px;
-      text-align: left;
-      border-bottom: 1px solid var(--outline);
-      font-size: 0.92rem;
-    }
-
-    th {
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: 0.80rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+      border: 1px solid var(--line);
+      font-size: 0.86rem;
+      font-weight: 600;
       color: var(--text-2);
-      background: var(--surface-2);
+      transition:
+        transform 260ms var(--spring-bounce),
+        border-radius 240ms var(--spring-bounce),
+        background-color 200ms ease,
+        color 200ms ease;
     }
 
-    tr:last-child td {
-      border-bottom: 0;
+    .filter-pill:hover { color: var(--text-1); border-radius: 12px; }
+    .filter-pill[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: transparent;
     }
 
-    .model-id {
+    .lib-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .lib-card {
+      padding: 18px 20px;
+      border-radius: 22px;
+      background: var(--surface-1);
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: transform 280ms var(--spring-bounce), border-color 200ms ease, border-radius 240ms var(--spring-bounce);
+    }
+    .lib-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--primary);
+      border-radius: 16px;
+    }
+    .lib-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .lib-card h4 { font-size: 0.98rem; font-weight: 700; }
+    .lib-ver {
       font-family: var(--font-mono);
-      font-size: 0.82rem;
-      color: var(--primary);
+      font-size: 0.72rem;
       font-weight: 700;
+      padding: 3px 9px;
+      border-radius: var(--r-pill);
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      white-space: nowrap;
+    }
+    .lib-card p { font-size: 0.85rem; color: var(--text-2); line-height: 1.48; }
+    .lib-cat {
+      margin-top: auto;
+      font-family: var(--font-mono);
+      font-size: 0.70rem;
+      color: var(--text-3);
     }
 
-    /* ── Knowledge Base & FAQ Accordion ─────────────────────────── */
-    .faq-stack {
+    /* ── Changelog / Updates Timeline ─────────────────────────────── */
+    .updates-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .update-card {
+      padding: 24px;
+      border-radius: 26px;
+      background: var(--surface-1);
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .update-card--latest {
+      border-color: var(--primary);
+      background: linear-gradient(160deg, var(--primary-container) 0%, var(--surface-1) 62%);
+    }
+
+    .update-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .update-card ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.89rem;
+      color: var(--text-2);
+    }
+
+    .update-card li {
+      padding-left: 16px;
+      position: relative;
+      line-height: 1.45;
+    }
+
+    .update-card li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.56em;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--primary);
+    }
+
+    /* ── Knowledge Base Accordion ─────────────────────────────────── */
+    .faq-list {
+      max-width: 820px;
+      margin: 0 auto;
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
 
     .faq-item {
-      border-radius: 18px;
+      border-radius: 14px;
       background: var(--surface-1);
-      border: 1px solid var(--outline);
+      border: 1px solid var(--line);
       overflow: hidden;
-      transition: border-color 200ms ease, background-color 200ms ease;
+      transition: border-color 220ms ease, border-radius 280ms var(--spring-bounce);
     }
 
-    .faq-item:first-child {
-      border-top-left-radius: 26px;
-      border-top-right-radius: 26px;
-    }
+    .faq-item:first-child { border-radius: 26px 26px 14px 14px; }
+    .faq-item:last-child { border-radius: 14px 14px 26px 26px; }
+    .faq-item[data-open="true"] { border-color: var(--primary); border-radius: 24px; }
 
-    .faq-item:last-child {
-      border-bottom-left-radius: 26px;
-      border-bottom-right-radius: 26px;
-    }
-
-    .faq-item[data-open="true"] {
-      border-color: var(--primary);
-      border-radius: 24px;
-    }
-
-    .faq-trigger {
+    .faq-btn {
       width: 100%;
       padding: 19px 22px;
       display: flex;
@@ -1055,122 +1310,101 @@
       justify-content: space-between;
       gap: 14px;
       text-align: left;
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 1rem;
+      font-size: 0.99rem;
+      font-weight: 600;
     }
 
-    .faq-chevron {
-      width: 32px;
-      height: 32px;
+    .faq-icon {
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
       background: var(--surface-2);
       display: grid;
       place-items: center;
       flex-shrink: 0;
-      transition: transform 280ms var(--spring-snappy), background-color 200ms ease;
+      transition: transform 300ms var(--spring-bounce), background-color 200ms ease, color 200ms ease;
     }
 
-    .faq-item[data-open="true"] .faq-chevron {
+    .faq-item[data-open="true"] .faq-icon {
       transform: rotate(180deg);
-      background: var(--primary-container);
-      color: var(--on-primary-container);
+      background: var(--primary);
+      color: var(--on-primary);
     }
 
-    .faq-body-wrap {
+    .faq-collapse {
       display: grid;
       grid-template-rows: 0fr;
-      transition: grid-template-rows 280ms var(--spring-smooth);
+      transition: grid-template-rows 300ms var(--spring-smooth);
     }
 
-    .faq-item[data-open="true"] .faq-body-wrap {
-      grid-template-rows: 1fr;
-    }
-
-    .faq-body {
-      overflow: hidden;
-    }
-
-    .faq-body-inner {
+    .faq-item[data-open="true"] .faq-collapse { grid-template-rows: 1fr; }
+    .faq-collapse-inner { overflow: hidden; }
+    .faq-text {
       padding: 0 22px 20px;
+      font-size: 0.92rem;
       color: var(--text-2);
-      font-size: 0.93rem;
-      line-height: 1.65;
+      line-height: 1.62;
     }
-
-    .faq-body-inner code {
+    .faq-text code {
       font-family: var(--font-mono);
       font-size: 0.84em;
       padding: 2px 6px;
-      border-radius: 7px;
+      border-radius: 6px;
       background: var(--surface-2);
       color: var(--primary);
     }
 
-    /* ── Download Hub CTA ───────────────────────────────────────── */
-    .download-hub {
-      margin-top: 64px;
-      margin-bottom: 56px;
-      border-radius: 34px;
-      padding: 36px;
-      background: linear-gradient(135deg, var(--surface-1), var(--surface-2));
-      border: 1px solid var(--outline-strong);
-      display: grid;
-      grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
-      gap: 28px;
+    /* ── Download Banner ──────────────────────────────────────────── */
+    .download-banner {
+      margin: 72px 0 48px;
+      padding: 52px 32px;
+      border-radius: 36px;
+      text-align: center;
+      background:
+        radial-gradient(60% 80% at 50% 0%, var(--hero-glow-a) 0%, transparent 72%),
+        var(--surface-1);
+      border: 1px solid var(--line-strong);
+      display: flex;
+      flex-direction: column;
       align-items: center;
+      gap: 18px;
     }
 
-    .req-list {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
+    .download-banner h2 {
+      font-size: clamp(1.85rem, 3.6vw, 2.75rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
     }
 
-    .req-box {
-      padding: 14px;
-      border-radius: 18px;
-      background: var(--bg-elev);
-      border: 1px solid var(--outline);
+    .download-banner p {
+      color: var(--text-2);
+      max-width: 52ch;
+      font-size: 1rem;
     }
 
-    .req-box small {
-      display: block;
-      font-size: 0.75rem;
-      color: var(--text-3);
-      margin-bottom: 3px;
-    }
-
-    .req-box strong {
-      font-family: var(--font-display);
-      font-size: 0.95rem;
-    }
-
-    /* ── Footer ─────────────────────────────────────────────────── */
     footer {
-      border-top: 1px solid var(--outline);
-      padding: 28px 0 44px;
+      position: relative;
+      z-index: 1;
+      border-top: 1px solid var(--line);
+      padding: 28px 0 42px;
       color: var(--text-3);
-      font-size: 0.86rem;
+      font-size: 0.85rem;
     }
 
-    .footer-inner {
+    .footer-row {
       display: flex;
       flex-wrap: wrap;
-      justify-content: space-between;
       align-items: center;
-      gap: 16px;
+      justify-content: space-between;
+      gap: 12px;
     }
 
-    /* ── Scroll Reveal Motion ───────────────────────────────────── */
+    /* ── Scroll Reveal ────────────────────────────────────────────── */
     .reveal {
       opacity: 0;
-      transform: translateY(18px) scale(0.985);
-      transition:
-        opacity 480ms ease,
-        transform 560ms var(--spring-smooth);
+      transform: translateY(20px) scale(0.985);
+      transition: opacity 520ms ease, transform 580ms var(--spring-smooth);
     }
-
     .reveal.is-visible {
       opacity: 1;
       transform: translateY(0) scale(1);
@@ -1185,812 +1419,1054 @@
       .reveal { opacity: 1; transform: none; }
     }
 
-    /* ── Responsive Tablet & Mobile ─────────────────────────────── */
-    @media (max-width: 980px) {
-      .hero,
-      .monet-panel,
-      .download-hub {
-        grid-template-columns: 1fr;
-      }
-      .bento-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-      .bento-card--wide {
-        grid-column: span 2;
-      }
-      .nav-links {
-        display: none;
-      }
+    /* ── Responsive ───────────────────────────────────────────────── */
+    @media (max-width: 1024px) {
+      .topbar-inner { grid-template-columns: auto 1fr auto; }
+      .nav-center { display: none; }
+      .showcase-wrap,
+      .monet-strip { grid-template-columns: 1fr; }
+      .shapes-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .bento,
+      .lib-grid,
+      .updates-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bento-card--wide { grid-column: span 2; }
     }
 
     @media (max-width: 640px) {
-      .bento-grid {
-        grid-template-columns: 1fr;
-      }
-      .bento-card--wide {
-        grid-column: span 1;
-      }
-      .monet-dots {
-        display: none;
-      }
-      .palette-cards,
-      .req-list {
-        grid-template-columns: 1fr;
-      }
-      .download-hub {
-        padding: 24px;
-      }
+      .topbar { padding: 12px 16px; }
+      .hero { min-height: auto; padding: 52px 16px 48px; }
+      .shapes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bento,
+      .lib-grid,
+      .updates-grid,
+      .palette-grid { grid-template-columns: 1fr; }
+      .bento-card--wide { grid-column: span 1; }
+      .showcase-wrap { padding: 24px 16px; }
+      .btn-m3 { width: 100%; max-width: 280px; }
     }
   </style>
 </head>
 <body>
-  <div class="ambient-stage" aria-hidden="true">
-    <div class="ambient-orb ambient-orb--a"></div>
-    <div class="ambient-orb ambient-orb--b"></div>
-  </div>
+  <!-- Atmospheric Dusk Gradient (Blueprint / ttyou.app vibe) -->
+  <div class="atmosphere" aria-hidden="true"></div>
+  <svg class="edge-shape edge-shape--tl" viewBox="0 0 100 100" id="bgShapeTL" aria-hidden="true"></svg>
+  <svg class="edge-shape edge-shape--tr" viewBox="0 0 100 100" id="bgShapeTR" aria-hidden="true"></svg>
+  <svg class="edge-shape edge-shape--bl" viewBox="0 0 100 100" id="bgShapeBL" aria-hidden="true"></svg>
 
-  <!-- ── Floating Material You Navbar ───────────────────────────── -->
-  <div class="nav-wrap">
-    <header class="navbar">
+  <!-- ── Minimal Blueprint Top Bar ──────────────────────────────── -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
       <a href="#top" class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M12 2C12.7 7.6 16.4 11.3 22 12C16.4 12.7 12.7 16.4 12 22C11.3 16.4 7.6 12.7 2 12C7.6 11.3 11.3 7.6 12 2Z"
-              fill="url(#sparkGrad)"
-            />
-            <defs>
-              <linearGradient id="sparkGrad" x1="2" y1="2" x2="22" y2="22">
-                <stop stop-color="#60A5FA" />
-                <stop offset="1" stop-color="#C084FC" />
-              </linearGradient>
-            </defs>
+        <span class="brand-flower" aria-hidden="true">
+          <svg class="bg-shape" viewBox="0 0 100 100" id="brandShapeSvg"></svg>
+          <svg class="inner-spark" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2C12.7 7.6 16.4 11.3 22 12C16.4 12.7 12.7 16.4 12 22C11.3 16.4 7.6 12.7 2 12C7.6 11.3 11.3 7.6 12 2Z" />
           </svg>
         </span>
         <span>AI Studio</span>
-        <span class="brand-badge">v1.8 Beta</span>
       </a>
 
-      <nav class="nav-links" aria-label="Main navigation">
+      <nav class="nav-center" aria-label="Main navigation">
         <a href="#features" class="nav-link" data-i18n="nav_features">Возможности</a>
-        <a href="#material-you" class="nav-link" data-i18n="nav_design">Material You</a>
-        <a href="#models" class="nav-link" data-i18n="nav_models">Модели и квоты</a>
+        <a href="#shapes" class="nav-link" data-i18n="nav_shapes">Фигуры и анимации</a>
+        <a href="#libraries" class="nav-link" data-i18n="nav_libs">Библиотеки</a>
+        <a href="#updates" class="nav-link" data-i18n="nav_updates">Обновления</a>
         <a href="#faq" class="nav-link" data-i18n="nav_faq">База знаний</a>
-        <a href="#download" class="nav-link" data-i18n="nav_download">Скачать APK</a>
       </nav>
 
-      <div class="nav-controls">
-        <div class="monet-dots" role="group" aria-label="Material You Accent">
-          <button class="monet-dot monet-dot--sapphire" data-palette-btn="sapphire" aria-pressed="true" title="Sapphire Blue"></button>
-          <button class="monet-dot monet-dot--plum" data-palette-btn="plum" aria-pressed="false" title="Expressive Plum"></button>
-          <button class="monet-dot monet-dot--emerald" data-palette-btn="emerald" aria-pressed="false" title="Gemini Emerald"></button>
-          <button class="monet-dot monet-dot--coral" data-palette-btn="coral" aria-pressed="false" title="Nano Coral"></button>
-        </div>
-        <button id="langToggle" class="morph-icon-btn" type="button" title="Switch language">RU</button>
-        <button id="themeToggle" class="morph-icon-btn" type="button" title="Toggle Dark / Light theme" aria-label="Переключить тему">☾</button>
-      </div>
-    </header>
-  </div>
+      <div class="nav-right">
+        <button id="langToggle" class="lang-pill" type="button" title="Switch language">
+          <span id="langCode">RU</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
 
-  <main id="top" class="container">
-    <!-- ── Hero + Interactive Device Mockup ───────────────────────── -->
+        <div class="theme-pill-group" role="group" aria-label="Theme">
+          <button id="themeLightBtn" class="theme-opt" type="button" aria-pressed="false" title="Light theme" aria-label="Светлая тема">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+          </button>
+          <button id="themeDarkBtn" class="theme-opt" type="button" aria-pressed="true" title="Dark theme" aria-label="Тёмная тема">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ── Exact Centered Blueprint Hero (ttyou.app layout) ───────── -->
     <section class="hero">
-      <div class="reveal is-visible">
-        <div class="hero-pills">
-          <span class="status-pill">
-            <span class="pulse-dot"></span>
-            <span data-i18n="hero_beta">Open Beta v1.8 • Material 3 Expressive</span>
-          </span>
-          <span class="version-chip" data-i18n="hero_spark">Бесплатный тариф Spark • Zero API Key</span>
-        </div>
-
-        <h1 class="hero-title">
-          <span data-i18n="hero_title_1">Google AI Studio</span><br />
-          <span class="accent" data-i18n="hero_title_2">в нативном Material You</span>
-        </h1>
-
-        <p class="hero-subtitle" data-i18n="hero_subtitle">
-          Быстрый Android-клиент на Kotlin и Jetpack Compose с чистым OLED Obsidian дизайном, живой физикой кнопок, мультистек-генератором приложений (React, Android, Node.js, Web), Live Preview, Compare A/B и облачной синхронизацией.
-        </p>
-
-        <div class="hero-actions">
-          <a href="#download" class="btn-morph btn-morph--primary">
-            <span data-i18n="hero_cta_download">Скачать Debug / Release APK</span>
-            <span aria-hidden="true">→</span>
-          </a>
-          <a href="#faq" class="btn-morph btn-morph--tonal" data-i18n="hero_cta_kb">
-            База знаний и установка
-          </a>
-          <a href="../README.md" class="btn-morph btn-morph--outlined" data-i18n="hero_cta_readme">
-            Документация README
-          </a>
-        </div>
-
-        <div class="hero-specs">
-          <span class="spec-chip">Android 7.0+ (API 24–36)</span>
-          <span class="spec-chip">Kotlin 2.4 & Jetpack Compose</span>
-          <span class="spec-chip" data-i18n="spec_tablet">Планшеты и NavigationRail</span>
-          <span class="spec-chip" data-i18n="spec_blur">Zero-Blur 120fps</span>
-        </div>
+      <div class="hero-meta-row reveal is-visible">
+        <span class="meta-pill meta-pill--primary">v1.8</span>
+        <span class="meta-pill meta-pill--blush">Android 7+</span>
+        <span class="meta-pill meta-pill--muted" data-i18n="hero_base_pill">На базе Gemini 4 Hydrogen</span>
       </div>
 
-      <!-- Interactive Android Phone Mockup (Inspired by ttyou.app device preview) -->
-      <div class="device-stage reveal is-visible">
-        <div class="device-halo" aria-hidden="true"></div>
-        <div class="phone-frame" id="phoneParallax">
-          <div class="phone-screen">
-            <div class="phone-statusbar">
-              <span>12:40</span>
-              <span>AI Studio v1.8 • 5G</span>
-            </div>
+      <h1 class="hero-headline reveal is-visible" data-i18n="hero_headline">
+        AI Studio, который не подводит
+      </h1>
 
-            <div class="phone-topbar">
-              <span class="phone-model-pill">✦ Gemini 4 Hydrogen</span>
-              <span style="font-size:0.74rem;font-weight:700;color:var(--emerald);">Spark OK</span>
-            </div>
+      <p class="hero-tagline reveal is-visible" data-i18n="hero_tagline">
+        Без API-ключей, подписок, рекламы и полностью бесплатно — в чистом Material 3 Expressive
+      </p>
 
-            <div class="phone-screen-body" id="deviceScreenBody">
-              <!-- Populated dynamically by active mockup tab -->
-            </div>
-
-            <div class="phone-composer">
-              <span data-i18n="mock_placeholder">Промпт, фото, PDF или код…</span>
-              <span class="phone-send" aria-hidden="true">↑</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="device-tabs" role="tablist" aria-label="Предпросмотр экранов">
-          <button class="device-tab" role="tab" aria-selected="true" data-screen="chat" data-i18n="tab_chat">Чат и Reasoning</button>
-          <button class="device-tab" role="tab" aria-selected="false" data-screen="builder" data-i18n="tab_builder">App Builder</button>
-          <button class="device-tab" role="tab" aria-selected="false" data-screen="compare" data-i18n="tab_compare">Compare A/B</button>
-          <button class="device-tab" role="tab" aria-selected="false" data-screen="photo" data-i18n="tab_photo">Фото AI 4K</button>
-        </div>
+      <div class="hero-ctas reveal is-visible">
+        <a href="#faq" class="btn-m3 btn-m3--glass">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+          </svg>
+          <span data-i18n="hero_cta_kb">База знаний</span>
+        </a>
+        <a href="#download" class="btn-m3 btn-m3--primary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span data-i18n="hero_cta_dl">Скачать APK</span>
+        </a>
       </div>
+
+      <a href="#preview" class="scroll-hint reveal is-visible">
+        <span data-i18n="hero_scroll">Листай вниз — внутри живое превью и фигуры Material 3</span>
+        <span aria-hidden="true">↓</span>
+      </a>
     </section>
 
-    <!-- ── Bento Features Section ─────────────────────────────────── -->
-    <section id="features" class="section">
-      <div class="section-head reveal">
-        <span class="section-eyebrow" data-i18n="feat_eyebrow">Всё в одном приложении</span>
-        <h2 class="section-title" data-i18n="feat_title">Максимум инструментов Gemini — ноль лишнего шума</h2>
-        <p class="section-desc" data-i18n="feat_desc">
-          Вдохновлено чистотой Material You: каждая кнопка меняет форму при нажатии, сложные инструменты открываются в один тап, а интерфейс одинаково удобен на телефоне, складном экране и планшете.
-        </p>
-      </div>
-
-      <div class="bento-grid">
-        <article class="bento-card bento-card--wide reveal">
-          <div class="bento-icon">⌘</div>
-          <h3 data-i18n="f1_title">AI Studio Build & Изолированный Live Preview</h3>
-          <p data-i18n="f1_body">
-            Создавайте полноценные многофайловые проекты под React (JSX), Android (Kotlin + Jetpack Compose), Node.js (Express) и HTML5/CSS/JS прямо со смартфона. Встроенный обозреватель файлов и безопасный WebView мгновенно показывают результат в режиме телефона (360dp) или на весь экран.
-          </p>
-          <div class="chip-row">
-            <span class="mini-chip">React JSX</span>
-            <span class="mini-chip">Kotlin Compose</span>
-            <span class="mini-chip">Node.js</span>
-            <span class="mini-chip">HTML5 / SVG</span>
+    <div class="container">
+      <!-- ── Android 16 Interactive Phone Showcase ──────────────────── -->
+      <section id="preview" class="section">
+        <div class="showcase-wrap reveal">
+          <div class="mode-switcher" role="tablist" aria-label="Режимы AI Studio">
+            <button class="mode-item" role="tab" aria-selected="true" data-mode="chat">
+              <span class="mode-badge">
+                <svg class="shape-bg" viewBox="0 0 100 100" data-shape="scallop"></svg>
+                <span class="glyph">✦</span>
+              </span>
+              <div>
+                <strong data-i18n="m_chat_t">Чат и Thinking</strong>
+                <small data-i18n="m_chat_d">Потоковые ответы Gemini 4 Hydrogen, Helium и Flash с шагами рассуждений и инструментами.</small>
+              </div>
+            </button>
+            <button class="mode-item" role="tab" aria-selected="false" data-mode="builder">
+              <span class="mode-badge">
+                <svg class="shape-bg" viewBox="0 0 100 100" data-shape="clover"></svg>
+                <span class="glyph">⌘</span>
+              </span>
+              <div>
+                <strong data-i18n="m_build_t">App Builder + Live Preview</strong>
+                <small data-i18n="m_build_d">Многофайловая генерация React, Kotlin Compose, Node.js и Web с безопасным WebView-превью.</small>
+              </div>
+            </button>
+            <button class="mode-item" role="tab" aria-selected="false" data-mode="compare">
+              <span class="mode-badge">
+                <svg class="shape-bg" viewBox="0 0 100 100" data-shape="cookie7"></svg>
+                <span class="glyph">⇄</span>
+              </span>
+              <div>
+                <strong data-i18n="m_cmp_t">Сравнение A/B</strong>
+                <small data-i18n="m_cmp_d">Две модели отвечают одновременно — выбирай лучший вариант и сохраняй в историю.</small>
+              </div>
+            </button>
+            <button class="mode-item" role="tab" aria-selected="false" data-mode="photo">
+              <span class="mode-badge">
+                <svg class="shape-bg" viewBox="0 0 100 100" data-shape="starburst"></svg>
+                <span class="glyph">◐</span>
+              </span>
+              <div>
+                <strong data-i18n="m_photo_t">Фото AI 1K–4K</strong>
+                <small data-i18n="m_photo_d">Nano Banana 2.1, правка фото по промпту, стилевые пресеты и сохранение в Галерею.</small>
+              </div>
+            </button>
           </div>
-        </article>
 
-        <article class="bento-card reveal">
-          <div class="bento-icon bento-icon--emerald">⚡</div>
-          <h3 data-i18n="f2_title">Бесплатные квоты Spark</h3>
-          <p data-i18n="f2_body">
-            Работает через Firebase AI Logic и App Check — без открытых API-ключей в клиенте. Живой трекер в шапке и профиле отслеживает остаток RPD/RPM и токены.
-          </p>
-          <div class="chip-row">
-            <span class="mini-chip">RPD / RPM</span>
-            <span class="mini-chip">Zero Key Leak</span>
-          </div>
-        </article>
+          <div class="device-column">
+            <div class="a16-phone" id="phoneFrame">
+              <div class="a16-screen">
+                <!-- Authentic Android 16 Status Bar from Blueprint kit -->
+                <div class="a16-statusbar" aria-hidden="true">
+                  <span>08:55</span>
+                  <span class="a16-status-icons">
+                    <svg width="13" height="10" viewBox="0 0 16 12" fill="currentColor">
+                      <rect x="0" y="8" width="2.6" height="4" rx="1"/>
+                      <rect x="4" y="5.5" width="2.6" height="6.5" rx="1"/>
+                      <rect x="8" y="3" width="2.6" height="9" rx="1"/>
+                      <rect x="12" y="0.5" width="2.6" height="11.5" rx="1"/>
+                    </svg>
+                    <svg width="13" height="10" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+                      <path d="M2 6a16 16 0 0 1 20 0"/>
+                      <path d="M6 10.5a10 10 0 0 1 12 0"/>
+                      <circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/>
+                    </svg>
+                    <span class="a16-battery">100</span>
+                  </span>
+                </div>
 
-        <article class="bento-card reveal">
-          <div class="bento-icon bento-icon--tertiary">⇄</div>
-          <h3 data-i18n="f3_title">Compare A/B, Tools & JSON</h3>
-          <p data-i18n="f3_body">
-            Сравнивайте ответы двух моделей параллельно и сохраняйте лучший в историю. Подключайте Google Search с источниками, URL Context, Python, Function Calling и строгие JSON-схемы.
-          </p>
-          <div class="chip-row">
-            <span class="mini-chip">Google Search</span>
-            <span class="mini-chip">Python Sandbox</span>
-            <span class="mini-chip">JSON Schema</span>
-          </div>
-        </article>
+                <div class="a16-appbar">
+                  <span class="a16-model-chip" id="phoneModelLabel">✦ Gemini 4 Hydrogen</span>
+                  <span style="font-size:0.72rem;font-weight:700;color:var(--emerald);">Spark OK</span>
+                </div>
 
-        <article class="bento-card reveal">
-          <div class="bento-icon">✦</div>
-          <h3 data-i18n="f4_title">Nano Banana Фото AI (1K–4K)</h3>
-          <p data-i18n="f4_body">
-            Генерация изображений по тексту и редактирование фото со стилевыми пресетами, выбором соотношения сторон (1:1, 16:9, 9:16, 4:3, 3:4), встроенной галереей и экспортом в MediaStore.
-          </p>
-          <div class="chip-row">
-            <span class="mini-chip">Nano Banana 2.1</span>
-            <span class="mini-chip">4K Export</span>
-          </div>
-        </article>
+                <div class="a16-body" id="phoneBody"></div>
 
-        <article class="bento-card reveal">
-          <div class="bento-icon bento-icon--emerald">☁</div>
-          <h3 data-i18n="f5_title">Мультиаккаунт и самолечащийся App Check</h3>
-          <p data-i18n="f5_body">
-            Быстрое переключение Google-аккаунтов через Jetpack Credential Manager, автоматическое обновление токена при ошибке 403, диагностика SHA-1 и зашифрованная синхронизация чатов в Cloud Firestore.
-          </p>
-          <div class="chip-row">
-            <span class="mini-chip">CredentialManager</span>
-            <span class="mini-chip">Firestore Sync</span>
-          </div>
-        </article>
-      </div>
-    </section>
+                <div class="a16-composer">
+                  <span data-i18n="mock_hint">Промпт, фото, PDF или код…</span>
+                  <span class="a16-send" aria-hidden="true">↑</span>
+                </div>
 
-    <!-- ── Interactive Material You & OLED Showcase ─────────────────── -->
-    <section id="material-you" class="section">
-      <div class="monet-panel reveal">
-        <div>
-          <span class="section-eyebrow" data-i18n="my_eyebrow">Персонализация Material You</span>
-          <h2 class="section-title" data-i18n="my_title">Динамическая палитра Monet и чистый OLED чёрный</h2>
-          <p class="section-desc" style="margin-bottom:20px;" data-i18n="my_desc">
-            Попробуйте переключить акцент прямо сейчас — вся страница и экран смартфона адаптируются так же плавно, как интерфейс приложения на Android 12–17. Без тяжёлого блюра, со стабильными 120 FPS и защитой OLED-экранов от выгорания.
-          </p>
-          <div class="chip-row">
-            <span class="mini-chip">Google Sans + JetBrains Mono</span>
-            <span class="mini-chip" data-i18n="my_chip_rail">NavigationRail для планшетов</span>
-            <span class="mini-chip" data-i18n="my_chip_lang">5 языков (AUTO/RU/EN/UK/DE/ES)</span>
+                <!-- Authentic Android 16 Navigation Gesture Pill -->
+                <div class="a16-navbar" aria-hidden="true">
+                  <span class="a16-gesture-pill"></span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
+      </section>
 
-        <div class="palette-cards" role="group" aria-label="Material You Preset Themes">
-          <button class="palette-card" data-palette-btn="sapphire" aria-pressed="true">
-            <span class="palette-swatch" style="background:linear-gradient(135deg,#60a5fa,#818cf8)"></span>
+      <!-- ── Material 3 Expressive Shapes & Spring Physics Playground ── -->
+      <section id="shapes" class="section">
+        <div class="section-head reveal">
+          <span class="section-chip" data-i18n="sh_chip">Material 3 Expressive Engine</span>
+          <h2 class="section-title" data-i18n="sh_title">Живые фигуры и пружинная физика</h2>
+          <p class="section-desc" data-i18n="sh_desc">
+            Нажимай на любую фигуру из движка приложения — она отскакивает, вращается и меняет форму с той же кривой пружины, что и в Android 16/17 интерфейсе.
+          </p>
+        </div>
+
+        <div class="shapes-stage reveal">
+          <div class="shapes-grid" id="shapesGrid"></div>
+
+          <div class="spring-bar">
             <div>
-              <strong>Sapphire Gemini</strong><br />
-              <small style="color:var(--text-2);" data-i18n="pal_sapphire">Классический акцент AI</small>
+              <strong style="display:block;font-size:0.96rem;" data-i18n="wave_t">Волна соседних кнопок (Neighbor Wave)</strong>
+              <small style="color:var(--text-2);" data-i18n="wave_d">Кликни любую кнопку в связной группе — скруглится активная, а соседи мягко отпружинят.</small>
             </div>
-          </button>
-          <button class="palette-card" data-palette-btn="plum" aria-pressed="false">
-            <span class="palette-swatch" style="background:linear-gradient(135deg,#c084fc,#f472b6)"></span>
-            <div>
-              <strong>Expressive Plum</strong><br />
-              <small style="color:var(--text-2);" data-i18n="pal_plum">Мягкий PixelPlay фиолет</small>
+            <div class="wave-group" id="waveGroup">
+              <button class="wave-btn is-active" type="button" data-i18n="w_1">Быстрый</button>
+              <button class="wave-btn" type="button" data-i18n="w_2">Баланс</button>
+              <button class="wave-btn" type="button" data-i18n="w_3">Глубокий</button>
+              <button class="wave-btn" type="button" data-i18n="w_4">Код</button>
             </div>
-          </button>
-          <button class="palette-card" data-palette-btn="emerald" aria-pressed="false">
-            <span class="palette-swatch" style="background:linear-gradient(135deg,#34d399,#2dd4bf)"></span>
-            <div>
-              <strong>Emerald Spark</strong><br />
-              <small style="color:var(--text-2);" data-i18n="pal_emerald">Свежий изумруд</small>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Bento Capabilities ─────────────────────────────────────── -->
+      <section id="features" class="section">
+        <div class="section-head reveal">
+          <span class="section-chip" data-i18n="feat_chip">Возможности</span>
+          <h2 class="section-title" data-i18n="feat_title">Всё нужное для работы с Gemini — без лишнего шума</h2>
+        </div>
+
+        <div class="bento">
+          <article class="bento-card bento-card--wide reveal">
+            <div class="bento-shape-icon">
+              <svg class="shape-bg" viewBox="0 0 100 100" data-shape="squircle"></svg>
+              <span class="glyph">⌘</span>
             </div>
-          </button>
-          <button class="palette-card" data-palette-btn="coral" aria-pressed="false">
-            <span class="palette-swatch" style="background:linear-gradient(135deg,#fb7185,#fbbf24)"></span>
-            <div>
-              <strong>Nano Coral</strong><br />
-              <small style="color:var(--text-2);" data-i18n="pal_coral">Тёплый коралл</small>
+            <h3 data-i18n="f1_t">AI Studio Build и безопасный Live Preview</h3>
+            <p data-i18n="f1_d">
+              Создавай многофайловые проекты на React (JSX), Kotlin Compose, Node.js (Express) и HTML5 прямо на смартфоне. Обозреватель файлов и изолированный WebView показывают живой результат в формате 360dp или на весь экран.
+            </p>
+            <div class="tag-row">
+              <span class="tag">React JSX</span>
+              <span class="tag">Jetpack Compose</span>
+              <span class="tag">Node.js</span>
+              <span class="tag">HTML / SVG</span>
             </div>
-          </button>
-        </div>
-      </div>
-    </section>
+          </article>
 
-    <!-- ── Models & Spark Quotas Table ────────────────────────────── -->
-    <section id="models" class="section">
-      <div class="section-head reveal">
-        <span class="section-eyebrow" data-i18n="mod_eyebrow">Движок Gemini & Imagen</span>
-        <h2 class="section-title" data-i18n="mod_title">Поддерживаемые модели и режимы</h2>
-        <p class="section-desc" data-i18n="mod_desc">
-          Только модели, доступные на бесплатном тарифе Firebase Spark без привязки банковской карты.
-        </p>
-      </div>
+          <article class="bento-card reveal">
+            <div class="bento-shape-icon">
+              <svg class="shape-bg" viewBox="0 0 100 100" data-shape="pinwheel"></svg>
+              <span class="glyph">⚡</span>
+            </div>
+            <h3 data-i18n="f2_t">Zero-Blur 120 FPS</h3>
+            <p data-i18n="f2_d">
+              Без тяжёлых размытий — чистый OLED Obsidian, тональные слои Material 3 и GPU-трансформации graphicsLayer.
+            </p>
+            <div class="tag-row">
+              <span class="tag">graphicsLayer</span>
+              <span class="tag">Spring Physics</span>
+            </div>
+          </article>
 
-      <div class="table-card reveal">
-        <table>
-          <thead>
-            <tr>
-              <th data-i18n="th_mode">Режим</th>
-              <th data-i18n="th_models">Модели</th>
-              <th data-i18n="th_purpose">Назначение</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong data-i18n="mode_chat">Чат & Рассуждения</strong></td>
-              <td><span class="model-id">gemini-4-hydrogen</span>, <span class="model-id">gemini-helium</span>, <span class="model-id">gemini-3.8-flash</span>, <span class="model-id">gemini-3.5-flash-lite</span></td>
-              <td data-i18n="desc_chat">Потоковый диалог, Think-шаги, Google Search, Python и мультимодальные файлы (фото, PDF, аудио)</td>
-            </tr>
-            <tr>
-              <td><strong data-i18n="mode_builder">Приложения (Build)</strong></td>
-              <td><span data-i18n="any_text_model">Любая текстовая Gemini</span></td>
-              <td data-i18n="desc_builder">Многофайловая генерация React, Android Compose, Node.js и Web с Live Preview</td>
-            </tr>
-            <tr>
-              <td><strong data-i18n="mode_compare">Сравнить A/B</strong></td>
-              <td><span data-i18n="any_pair">Любая пара моделей Gemini</span></td>
-              <td data-i18n="desc_compare">Параллельный запуск двух моделей и сохранение лучшего ответа</td>
-            </tr>
-            <tr>
-              <td><strong>JSON Schema</strong></td>
-              <td><span data-i18n="any_text_model_2">Любая текстовая Gemini</span></td>
-              <td data-i18n="desc_json">Строгий application/json вывод по конструктору полей схемы</td>
-            </tr>
-            <tr>
-              <td><strong data-i18n="mode_photo">Фото AI</strong></td>
-              <td><span class="model-id">gemini-nano-banana-2.1</span>, <span class="model-id">gemini-3-pro-image</span>, <span class="model-id">gemini-3.1-flash-lite-image</span></td>
-              <td data-i18n="desc_photo">Генерация и правка 1K–4K изображений со стилевыми пресетами</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+          <article class="bento-card reveal">
+            <div class="bento-shape-icon">
+              <svg class="shape-bg" viewBox="0 0 100 100" data-shape="gem"></svg>
+              <span class="glyph">🔎</span>
+            </div>
+            <h3 data-i18n="f3_t">Tools, Search & JSON</h3>
+            <p data-i18n="f3_d">
+              Google Search с источниками, URL Context, Python Sandbox, Function Calling и визуальный конструктор строгих JSON-схем.
+            </p>
+            <div class="tag-row">
+              <span class="tag">Grounding</span>
+              <span class="tag">JSON Schema</span>
+            </div>
+          </article>
 
-    <!-- ── Knowledge Base / FAQ Accordion ─────────────────────────── -->
-    <section id="faq" class="section">
-      <div class="section-head reveal">
-        <span class="section-eyebrow" data-i18n="faq_eyebrow">База знаний и FAQ</span>
-        <h2 class="section-title" data-i18n="faq_title">Частые вопросы перед установкой</h2>
-        <p class="section-desc" data-i18n="faq_desc">
-          Быстрые ответы по авторизации Google, бесплатным лимитам, безопасности и сборке из исходников.
-        </p>
-      </div>
+          <article class="bento-card reveal">
+            <div class="bento-shape-icon">
+              <svg class="shape-bg" viewBox="0 0 100 100" data-shape="softHex"></svg>
+              <span class="glyph">◐</span>
+            </div>
+            <h3 data-i18n="f4_t">Nano Banana 1K–4K</h3>
+            <p data-i18n="f4_d">
+              Генерация изображений и редактирование фото по промпту, стилевые пресеты, 5 форматов и чистый экспорт в Галерею.
+            </p>
+            <div class="tag-row">
+              <span class="tag">Photo Picker</span>
+              <span class="tag">MediaStore</span>
+            </div>
+          </article>
 
-      <div class="faq-stack reveal">
-        <div class="faq-item" data-open="true">
-          <button class="faq-trigger" type="button" aria-expanded="true">
-            <span data-i18n="q1_t">Нужен ли свой платный GEMINI_API_KEY?</span>
-            <span class="faq-chevron" aria-hidden="true">⌄</span>
-          </button>
-          <div class="faq-body-wrap"><div class="faq-body"><div class="faq-body-inner" data-i18n="q1_b">
-            Нет. Приложение работает через <strong>Firebase AI Logic</strong> под защитой <strong>Firebase App Check</strong> на бесплатном тарифе Spark. В клиенте нет зашитых API-ключей.
-          </div></div></div>
+          <article class="bento-card reveal">
+            <div class="bento-shape-icon">
+              <svg class="shape-bg" viewBox="0 0 100 100" data-shape="wavy"></svg>
+              <span class="glyph">☁</span>
+            </div>
+            <h3 data-i18n="f5_t">Google-вход и Cloud Sync</h3>
+            <p data-i18n="f5_d">
+              Jetpack Credential Manager, диагностика SHA-1 и App Check, нулевой риск утечки API-ключей и правила zero-trust Firestore.
+            </p>
+            <div class="tag-row">
+              <span class="tag">App Check</span>
+              <span class="tag">Firestore</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ── Live Material You Monet Palette Switcher ─────────────────── -->
+      <section id="monet" class="section">
+        <div class="monet-strip reveal">
+          <div>
+            <span class="section-chip" data-i18n="pal_chip">Material You / Monet</span>
+            <h2 class="section-title" style="text-align:left;" data-i18n="pal_title">Переключи акцент — преобрази весь сайт</h2>
+            <p class="section-desc" style="text-align:left;" data-i18n="pal_desc">
+              Как и в приложении на Android 12–17, динамическая палитра мгновенно меняет атмосферное свечение, кнопки, бейджи, фигуры и превью экрана.
+            </p>
+          </div>
+          <div class="palette-grid" role="group" aria-label="Color palettes">
+            <button class="pal-btn" data-palette="lavender" aria-pressed="true">
+              <span class="pal-orb" style="background:linear-gradient(135deg,#d1bcff,#f6c2d3)"></span>
+              <div><strong>Blueprint Lavender</strong><br /><small style="color:var(--text-2);" data-i18n="p_lav">Основная тема сайта</small></div>
+            </button>
+            <button class="pal-btn" data-palette="sapphire" aria-pressed="false">
+              <span class="pal-orb" style="background:linear-gradient(135deg,#a6c8ff,#8ee7dc)"></span>
+              <div><strong>Sapphire Gemini</strong><br /><small style="color:var(--text-2);" data-i18n="p_sap">Чистый акцент AI</small></div>
+            </button>
+            <button class="pal-btn" data-palette="emerald" aria-pressed="false">
+              <span class="pal-orb" style="background:linear-gradient(135deg,#89f0c8,#9ad9ff)"></span>
+              <div><strong>Spark Emerald</strong><br /><small style="color:var(--text-2);" data-i18n="p_em">Свежий изумруд</small></div>
+            </button>
+            <button class="pal-btn" data-palette="coral" aria-pressed="false">
+              <span class="pal-orb" style="background:linear-gradient(135deg,#ffb8b1,#fbd09e)"></span>
+              <div><strong>Nano Coral</strong><br /><small style="color:var(--text-2);" data-i18n="p_cor">Тёплый коралл</small></div>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Open-Source Libraries & Tech Stack Explorer ────────────── -->
+      <section id="libraries" class="section">
+        <div class="section-head reveal">
+          <span class="section-chip" data-i18n="lib_chip">Библиотеки и стек</span>
+          <h2 class="section-title" data-i18n="lib_title">На чём построено приложение</h2>
+          <p class="section-desc" data-i18n="lib_desc">
+            Только актуальные нативные библиотеки Android, Jetpack Compose и Firebase — без тяжёлых веб-обёрток.
+          </p>
         </div>
 
-        <div class="faq-item" data-open="false">
-          <button class="faq-trigger" type="button" aria-expanded="false">
-            <span data-i18n="q2_t">Почему при сборке через GitHub Actions нужен DEBUG_KEYSTORE_BASE64?</span>
-            <span class="faq-chevron" aria-hidden="true">⌄</span>
-          </button>
-          <div class="faq-body-wrap"><div class="faq-body"><div class="faq-body-inner" data-i18n="q2_b">
-            Вход через Google (Credential Manager + Firebase Auth) проверяет отпечаток <code>SHA-1</code> подписи APK. Если в GitHub Secrets добавлен <code>DEBUG_KEYSTORE_BASE64</code>, сборка подписывается тем же debug-ключом, чей SHA-1 уже зарегистрирован в Firebase. Прямо на экране входа также есть кнопка <strong>Диагностика входа</strong> для мгновенной проверки SHA-1.
-          </div></div></div>
+        <div class="lib-filters reveal" role="group" aria-label="Library categories">
+          <button class="filter-pill" data-lib-filter="all" aria-pressed="true" data-i18n="lf_all">Все</button>
+          <button class="filter-pill" data-lib-filter="ui" aria-pressed="false" data-i18n="lf_ui">UI & Material</button>
+          <button class="filter-pill" data-lib-filter="ai" aria-pressed="false" data-i18n="lf_ai">AI & Firebase</button>
+          <button class="filter-pill" data-lib-filter="media" aria-pressed="false" data-i18n="lf_media">Медиа & Система</button>
+          <button class="filter-pill" data-lib-filter="test" aria-pressed="false" data-i18n="lf_test">Тесты</button>
         </div>
 
-        <div class="faq-item" data-open="false">
-          <button class="faq-trigger" type="button" aria-expanded="false">
-            <span data-i18n="q3_t">Оптимизировано ли приложение под планшеты и складные экраны?</span>
-            <span class="faq-chevron" aria-hidden="true">⌄</span>
-          </button>
-          <div class="faq-body-wrap"><div class="faq-body"><div class="faq-body-inner" data-i18n="q3_b">
-            Да. На экранах от <code>780dp</code> экран входа переходит в двухпанельный макет, а рабочее пространство от <code>840dp</code> включает боковую панель <code>NavigationRail</code>, сворачиваемую историю и инспектор параметров запуска справа (<code>1120dp+</code>).
-          </div></div></div>
+        <div class="lib-grid reveal" id="libGrid"></div>
+      </section>
+
+      <!-- ── Changelog / Updates Timeline ───────────────────────────── -->
+      <section id="updates" class="section">
+        <div class="section-head reveal">
+          <span class="section-chip" data-i18n="up_chip">Обновления</span>
+          <h2 class="section-title" data-i18n="up_title">Что нового в последних релизах</h2>
         </div>
 
-        <div class="faq-item" data-open="false">
-          <button class="faq-trigger" type="button" aria-expanded="false">
-            <span data-i18n="q4_t">Почему убран тяжёлый блюр и как обеспечена плавность?</span>
-            <span class="faq-chevron" aria-hidden="true">⌄</span>
-          </button>
-          <div class="faq-body-wrap"><div class="faq-body"><div class="faq-body-inner" data-i18n="q4_b">
-            Многократные полноэкранные проходы RenderEffect-размытия нагружают GPU на бюджетных и средних смартфонах. Мы заменили их на лёгкие многослойные тональные поверхности Material 3 и трансформации строго в фазе отрисовки (<code>graphicsLayer</code>) с пружинной физикой — интерфейс стабильно держит 60–120 FPS.
-          </div></div></div>
-        </div>
-      </div>
-    </section>
+        <div class="updates-grid reveal">
+          <article class="update-card update-card--latest">
+            <div class="update-head">
+              <strong style="font-size:1.15rem;">v1.8 Beta</strong>
+              <span class="meta-pill meta-pill--primary" data-i18n="up_latest">Актуальная</span>
+            </div>
+            <ul>
+              <li data-i18n="u18_1">Поддержка Gemini 4 Hydrogen и Gemini Helium на Spark</li>
+              <li data-i18n="u18_2">Полный рефакторинг Zero-Blur 120 FPS и оптимизация планшетов</li>
+              <li data-i18n="u18_3">Шрифты Google Sans + JetBrains Mono и чистая геометрия шапки</li>
+              <li data-i18n="u18_4">Улучшены Live Preview, галерея, скролл шторок и доступность 48dp</li>
+            </ul>
+          </article>
 
-    <!-- ── Download Hub ───────────────────────────────────────────── -->
-    <section id="download" class="download-hub reveal">
-      <div>
-        <span class="section-eyebrow" data-i18n="dl_eyebrow">Готово к установке</span>
-        <h2 class="section-title" data-i18n="dl_title">Скачайте AI Studio Mobile v1.8</h2>
-        <p class="section-desc" style="margin-bottom:22px;" data-i18n="dl_desc">
-          Заберите готовый APK из последнего релиза GitHub Actions или соберите проект локально одной командой Gradle.
-        </p>
-        <div class="hero-actions" style="margin-bottom:0;">
-          <a href="../../releases/latest" class="btn-morph btn-morph--primary">
-            <span data-i18n="dl_btn_apk">Последний Release APK</span>
-            <span aria-hidden="true">↓</span>
-          </a>
-          <a href="../../actions" class="btn-morph btn-morph--tonal" data-i18n="dl_btn_ci">
-            Сборки GitHub Actions
-          </a>
-        </div>
-      </div>
+          <article class="update-card">
+            <div class="update-head">
+              <strong style="font-size:1.15rem;">v1.7</strong>
+              <span class="meta-pill meta-pill--muted">App Builder</span>
+            </div>
+            <ul>
+              <li data-i18n="u17_1">Генерация проектов React, Android Compose, Node.js и Web</li>
+              <li data-i18n="u17_2">Вкладка «Файлы» с копированием и отправкой бандла</li>
+              <li data-i18n="u17_3">Изолированный WebView Live Preview (Телефон 360dp / Весь экран)</li>
+            </ul>
+          </article>
 
-      <div class="req-list">
-        <div class="req-box">
-          <small data-i18n="req_os">Версия ОС</small>
-          <strong>Android 7.0 – 17 (API 24–36)</strong>
+          <article class="update-card">
+            <div class="update-head">
+              <strong style="font-size:1.15rem;">v1.6</strong>
+              <span class="meta-pill meta-pill--muted">Expressive</span>
+            </div>
+            <ul>
+              <li data-i18n="u16_1">11 органических фигур Material 3 Expressive и neighbor wave</li>
+              <li data-i18n="u16_2">Compare A/B, Function Calling и конструктор JSON-схем</li>
+              <li data-i18n="u16_3">Диагностика SHA-1 и автообновление токенов App Check</li>
+            </ul>
+          </article>
         </div>
-        <div class="req-box">
-          <small data-i18n="req_arch">Стек UI</small>
-          <strong>Jetpack Compose M3 Expressive</strong>
+      </section>
+
+      <!-- ── Knowledge Base Accordion ───────────────────────────────── -->
+      <section id="faq" class="section">
+        <div class="section-head reveal">
+          <span class="section-chip" data-i18n="faq_chip">База знаний</span>
+          <h2 class="section-title" data-i18n="faq_title">Частые вопросы</h2>
         </div>
-        <div class="req-box">
-          <small data-i18n="req_backend">Облако и ИИ</small>
-          <strong>Firebase AI Logic & Firestore</strong>
+
+        <div class="faq-list reveal">
+          <div class="faq-item" data-open="true">
+            <button class="faq-btn" type="button" aria-expanded="true">
+              <span data-i18n="q1_t">Нужен ли свой платный API-ключ Gemini?</span>
+              <span class="faq-icon" aria-hidden="true">⌄</span>
+            </button>
+            <div class="faq-collapse"><div class="faq-collapse-inner"><div class="faq-text" data-i18n="q1_b">
+              Нет. Запросы к Gemini и Nano Banana проходят через <strong>Firebase AI Logic</strong> под защитой <strong>App Check</strong> — хранить ключ на устройстве не нужно.
+            </div></div></div>
+          </div>
+
+          <div class="faq-item" data-open="false">
+            <button class="faq-btn" type="button" aria-expanded="false">
+              <span data-i18n="q2_t">Как безопасно работает Live Preview?</span>
+              <span class="faq-icon" aria-hidden="true">⌄</span>
+            </button>
+            <div class="faq-collapse"><div class="faq-collapse-inner"><div class="faq-text" data-i18n="q2_b">
+              Встроенный <code>WebView</code> запускается в песочнице с <code>allowFileAccess = false</code>, отключённым доступом к контенту и блокировкой смешанного HTTP-контента.
+            </div></div></div>
+          </div>
+
+          <div class="faq-item" data-open="false">
+            <button class="faq-btn" type="button" aria-expanded="false">
+              <span data-i18n="q3_t">Поддерживаются ли планшеты и складные экраны?</span>
+              <span class="faq-icon" aria-hidden="true">⌄</span>
+            </button>
+            <div class="faq-collapse"><div class="faq-collapse-inner"><div class="faq-text" data-i18n="q3_b">
+              Да: двухпанельный экран входа от <code>780dp</code>, боковая панель <code>NavigationRail</code> от <code>840dp</code> и удобная работа на широких экранах без растянутых кнопок.
+            </div></div></div>
+          </div>
+
+          <div class="faq-item" data-open="false">
+            <button class="faq-btn" type="button" aria-expanded="false">
+              <span data-i18n="q4_t">Где исходный код и инструкция по сборке?</span>
+              <span class="faq-icon" aria-hidden="true">⌄</span>
+            </button>
+            <div class="faq-collapse"><div class="faq-collapse-inner"><div class="faq-text" data-i18n="q4_b">
+              Вся техническая документация, настройка секретов <code>DEBUG_KEYSTORE_BASE64</code>, структура модулей и команды сборки вынесены отдельно в <code>README.md</code> репозитория.
+            </div></div></div>
+          </div>
         </div>
-        <div class="req-box">
-          <small data-i18n="req_local">Локальная сборка</small>
-          <code>./gradlew assembleDebug</code>
+      </section>
+
+      <!-- ── Download Hub ───────────────────────────────────────────── -->
+      <section id="download" class="download-banner reveal">
+        <span class="meta-pill meta-pill--primary">v1.8 • Android 7–17</span>
+        <h2 data-i18n="dl_title">Попробуй AI Studio на Android</h2>
+        <p data-i18n="dl_desc">Скачай свежий APK из релизов GitHub или загляни в README, чтобы собрать проект локально одной командой Gradle.</p>
+        <div class="hero-ctas" style="margin-bottom:0;">
+          <a href="../../releases/latest" class="btn-m3 btn-m3--primary" data-i18n="dl_apk">Скачать Release APK</a>
+          <a href="../../actions" class="btn-m3 btn-m3--glass" data-i18n="dl_ci">GitHub Actions</a>
+          <a href="../README.md" class="btn-m3 btn-m3--tonal" data-i18n="dl_readme">Технический README</a>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </main>
 
-  <footer class="container">
-    <div class="footer-inner">
-      <span><strong>AI Studio Mobile</strong> — Open Beta v1.8 • Kotlin & Jetpack Compose</span>
-      <span data-i18n="footer_note">Material You дизайн • Zero-trust Firestore Rules • Без встроенных API-ключей</span>
+  <footer>
+    <div class="container footer-row">
+      <span><strong>AI Studio Mobile</strong> · Material 3 Expressive · v1.8</span>
+      <span data-i18n="footer_copy">Kotlin • Jetpack Compose • Firebase AI Logic</span>
     </div>
   </footer>
 
   <script>
     (function () {
       const root = document.documentElement;
-      const themeBtn = document.getElementById("themeToggle");
-      const langBtn = document.getElementById("langToggle");
-      const screenBody = document.getElementById("deviceScreenBody");
-      const phoneParallax = document.getElementById("phoneParallax");
 
-      let currentLang = (navigator.language || "ru").toLowerCase().startsWith("ru") ? "ru" : "en";
-      let currentScreen = "chat";
-
-      const i18n = {
-        ru: {
-          nav_features: "Возможности",
-          nav_design: "Material You",
-          nav_models: "Модели и квоты",
-          nav_faq: "База знаний",
-          nav_download: "Скачать APK",
-          hero_beta: "Open Beta v1.8 • Material 3 Expressive",
-          hero_spark: "Бесплатный тариф Spark • Zero API Key",
-          hero_title_1: "Google AI Studio",
-          hero_title_2: "в нативном Material You",
-          hero_subtitle: "Быстрый Android-клиент на Kotlin и Jetpack Compose с чистым OLED Obsidian дизайном, живой физикой кнопок, мультистек-генератором приложений (React, Android, Node.js, Web), Live Preview, Compare A/B и облачной синхронизацией.",
-          hero_cta_download: "Скачать Debug / Release APK",
-          hero_cta_kb: "База знаний и установка",
-          hero_cta_readme: "Документация README",
-          spec_tablet: "Планшеты и NavigationRail",
-          spec_blur: "Zero-Blur 120fps",
-          mock_placeholder: "Промпт, фото, PDF или код…",
-          tab_chat: "Чат и Reasoning",
-          tab_builder: "App Builder",
-          tab_compare: "Compare A/B",
-          tab_photo: "Фото AI 4K",
-          feat_eyebrow: "Всё в одном приложении",
-          feat_title: "Максимум инструментов Gemini — ноль лишнего шума",
-          feat_desc: "Вдохновлено чистотой Material You: каждая кнопка меняет форму при нажатии, сложные инструменты открываются в один тап, а интерфейс одинаково удобен на телефоне, складном экране и планшете.",
-          f1_title: "AI Studio Build & Изолированный Live Preview",
-          f1_body: "Создавайте полноценные многофайловые проекты под React (JSX), Android (Kotlin + Jetpack Compose), Node.js (Express) и HTML5/CSS/JS прямо со смартфона. Встроенный обозреватель файлов и безопасный WebView мгновенно показывают результат в режиме телефона (360dp) или на весь экран.",
-          f2_title: "Бесплатные квоты Spark",
-          f2_body: "Работает через Firebase AI Logic и App Check — без открытых API-ключей в клиенте. Живой трекер в шапке и профиле отслеживает остаток RPD/RPM и токены.",
-          f3_title: "Compare A/B, Tools & JSON",
-          f3_body: "Сравнивайте ответы двух моделей параллельно и сохраняйте лучший в историю. Подключайте Google Search с источниками, URL Context, Python, Function Calling и строгие JSON-схемы.",
-          f4_title: "Nano Banana Фото AI (1K–4K)",
-          f4_body: "Генерация изображений по тексту и редактирование фото со стилевыми пресетами, выбором соотношения сторон (1:1, 16:9, 9:16, 4:3, 3:4), встроенной галереей и экспортом в MediaStore.",
-          f5_title: "Мультиаккаунт и самолечащийся App Check",
-          f5_body: "Быстрое переключение Google-аккаунтов через Jetpack Credential Manager, автоматическое обновление токена при ошибке 403, диагностика SHA-1 и зашифрованная синхронизация чатов в Cloud Firestore.",
-          my_eyebrow: "Персонализация Material You",
-          my_title: "Динамическая палитра Monet и чистый OLED чёрный",
-          my_desc: "Попробуйте переключить акцент прямо сейчас — вся страница и экран смартфона адаптируются так же плавно, как интерфейс приложения на Android 12–17. Без тяжёлого блюра, со стабильными 120 FPS и защитой OLED-экранов от выгорания.",
-          my_chip_rail: "NavigationRail для планшетов",
-          my_chip_lang: "5 языков (AUTO/RU/EN/UK/DE/ES)",
-          pal_sapphire: "Классический акцент AI",
-          pal_plum: "Мягкий PixelPlay фиолет",
-          pal_emerald: "Свежий изумруд",
-          pal_coral: "Тёплый коралл",
-          mod_eyebrow: "Движок Gemini & Imagen",
-          mod_title: "Поддерживаемые модели и режимы",
-          mod_desc: "Только модели, доступные на бесплатном тарифе Firebase Spark без привязки банковской карты.",
-          th_mode: "Режим",
-          th_models: "Модели",
-          th_purpose: "Назначение",
-          mode_chat: "Чат & Рассуждения",
-          desc_chat: "Потоковый диалог, Think-шаги, Google Search, Python и мультимодальные файлы (фото, PDF, аудио)",
-          mode_builder: "Приложения (Build)",
-          any_text_model: "Любая текстовая Gemini",
-          desc_builder: "Многофайловая генерация React, Android Compose, Node.js и Web с Live Preview",
-          mode_compare: "Сравнить A/B",
-          any_pair: "Любая пара моделей Gemini",
-          desc_compare: "Параллельный запуск двух моделей и сохранение лучшего ответа",
-          any_text_model_2: "Любая текстовая Gemini",
-          desc_json: "Строгий application/json вывод по конструктору полей схемы",
-          mode_photo: "Фото AI",
-          desc_photo: "Генерация и правка 1K–4K изображений со стилевыми пресетами",
-          faq_eyebrow: "База знаний и FAQ",
-          faq_title: "Частые вопросы перед установкой",
-          faq_desc: "Быстрые ответы по авторизации Google, бесплатным лимитам, безопасности и сборке из исходников.",
-          q1_t: "Нужен ли свой платный GEMINI_API_KEY?",
-          q1_b: "Нет. Приложение работает через <strong>Firebase AI Logic</strong> под защитой <strong>Firebase App Check</strong> на бесплатном тарифе Spark. В клиенте нет зашитых API-ключей.",
-          q2_t: "Почему при сборке через GitHub Actions нужен DEBUG_KEYSTORE_BASE64?",
-          q2_b: "Вход через Google (Credential Manager + Firebase Auth) проверяет отпечаток <code>SHA-1</code> подписи APK. Если в GitHub Secrets добавлен <code>DEBUG_KEYSTORE_BASE64</code>, сборка подписывается тем же debug-ключом, чей SHA-1 уже зарегистрирован в Firebase. Прямо на экране входа также есть кнопка <strong>Диагностика входа</strong> для мгновенной проверки SHA-1.",
-          q3_t: "Оптимизировано ли приложение под планшеты и складные экраны?",
-          q3_b: "Да. На экранах от <code>780dp</code> экран входа переходит в двухпанельный макет, а рабочее пространство от <code>840dp</code> включает боковую панель <code>NavigationRail</code>, сворачиемую историю и инспектор параметров запуска справа (<code>1120dp+</code>).",
-          q4_t: "Почему убран тяжёлый блюр и как обеспечена плавность?",
-          q4_b: "Многократные полноэкранные проходы RenderEffect-размытия нагружают GPU на бюджетных и средних смартфонах. Мы заменили их на лёгкие многослойные тональные поверхности Material 3 и трансформации строго в фазе отрисовки (<code>graphicsLayer</code>) с пружинной физикой — интерфейс стабильно держит 60–120 FPS.",
-          dl_eyebrow: "Готово к установке",
-          dl_title: "Скачайте AI Studio Mobile v1.8",
-          dl_desc: "Заберите готовый APK из последнего релиза GitHub Actions или соберите проект локально одной командой Gradle.",
-          dl_btn_apk: "Последний Release APK",
-          dl_btn_ci: "Сборки GitHub Actions",
-          req_os: "Версия ОС",
-          req_arch: "Стек UI",
-          req_backend: "Облако и ИИ",
-          req_local: "Локальная сборка",
-          footer_note: "Material You дизайн • Zero-trust Firestore Rules • Без встроенных API-ключей"
-        },
-        en: {
-          nav_features: "Features",
-          nav_design: "Material You",
-          nav_models: "Models & Quota",
-          nav_faq: "Knowledge Base",
-          nav_download: "Download APK",
-          hero_beta: "Open Beta v1.8 • Material 3 Expressive",
-          hero_spark: "Free Spark Tier • Zero API Key",
-          hero_title_1: "Google AI Studio",
-          hero_title_2: "in Native Material You",
-          hero_subtitle: "Fast Android workspace built with Kotlin and Jetpack Compose featuring pure OLED Obsidian styling, tactile morphing physics, multi-stack App Builder (React, Android, Node.js, Web), Live Preview, Compare A/B, and cloud sync.",
-          hero_cta_download: "Download Debug / Release APK",
-          hero_cta_kb: "Knowledge Base & Setup",
-          hero_cta_readme: "Read README Docs",
-          spec_tablet: "Tablets & NavigationRail",
-          spec_blur: "Zero-Blur 120fps",
-          mock_placeholder: "Prompt, photo, PDF, or code…",
-          tab_chat: "Chat & Reasoning",
-          tab_builder: "App Builder",
-          tab_compare: "Compare A/B",
-          tab_photo: "Photo AI 4K",
-          feat_eyebrow: "Everything in One App",
-          feat_title: "Full Gemini Toolkit — Zero Clutter",
-          feat_desc: "Inspired by Material You clarity: every button morphs shape on touch, pro tools open in one tap, and layouts adapt seamlessly across phones, foldables, and tablets.",
-          f1_title: "AI Studio Build & Isolated Live Preview",
-          f1_body: "Generate complete multi-file React (JSX), Android (Kotlin + Jetpack Compose), Node.js (Express), and HTML5/CSS/JS apps right from your phone. Built-in file inspector and sandboxed WebView render live in 360dp phone or fullscreen modes.",
-          f2_title: "Free Firebase Spark Quotas",
-          f2_body: "Powered by Firebase AI Logic and App Check with zero embedded API keys. Real-time RPD/RPM and token usage trackers live in the top bar and profile.",
-          f3_title: "Compare A/B, Tools & Strict JSON",
-          f3_body: "Run two Gemini models side-by-side and commit the winner to history. Enable Google Search grounding, URL Context, Python execution, Function Calling, and custom JSON schemas.",
-          f4_title: "Nano Banana Photo AI (1K–4K)",
-          f4_body: "Text-to-image generation and multimodal photo editing with style presets, aspect ratios (1:1, 16:9, 9:16, 4:3, 3:4), built-in gallery, and MediaStore export.",
-          f5_title: "Multi-Account & Self-Healing App Check",
-          f5_body: "Switch Google accounts seamlessly via Jetpack Credential Manager, recover from 403 token errors automatically, verify SHA-1 diagnostics, and sync chats in Cloud Firestore.",
-          my_eyebrow: "Material You Personalization",
-          my_title: "Dynamic Monet Palette & Pure OLED Black",
-          my_desc: "Switch the accent palette below — the entire page and device mockup adapt just like Android 12–17 dynamic theming. Zero heavy blur passes for locked 60–120 FPS.",
-          my_chip_rail: "Tablet NavigationRail",
-          my_chip_lang: "5 Languages (AUTO/RU/EN/UK/DE/ES)",
-          pal_sapphire: "Classic AI Blue",
-          pal_plum: "Soft PixelPlay Plum",
-          pal_emerald: "Fresh Spark Green",
-          pal_coral: "Warm Nano Coral",
-          mod_eyebrow: "Gemini & Imagen Engine",
-          mod_title: "Supported Models & Modes",
-          mod_desc: "Curated models supported on the free Firebase Spark tier with zero billing required.",
-          th_mode: "Mode",
-          th_models: "Models",
-          th_purpose: "Purpose",
-          mode_chat: "Chat & Reasoning",
-          desc_chat: "Streaming responses, thinking traces, Google Search, Python, and multimodal files",
-          mode_builder: "App Builder",
-          any_text_model: "Any text Gemini model",
-          desc_builder: "Multi-file generation for React, Android Compose, Node.js, and Web with Live Preview",
-          mode_compare: "Compare A/B",
-          any_pair: "Any pair of Gemini models",
-          desc_compare: "Side-by-side parallel streaming and winner selection",
-          any_text_model_2: "Any text Gemini model",
-          desc_json: "Strict application/json structured output via schema builder",
-          mode_photo: "Photo AI",
-          desc_photo: "1K–4K image generation and editing with style presets",
-          faq_eyebrow: "Knowledge Base & FAQ",
-          faq_title: "Before You Install",
-          faq_desc: "Quick answers on Google Sign-In, Spark quotas, security, and building from source.",
-          q1_t: "Do I need a paid GEMINI_API_KEY?",
-          q1_b: "No. The app uses <strong>Firebase AI Logic</strong> protected by <strong>Firebase App Check</strong> on the free Spark tier, with zero hardcoded API keys in the client.",
-          q2_t: "Why does GitHub Actions use DEBUG_KEYSTORE_BASE64?",
-          q2_b: "Google Sign-In via Credential Manager + Firebase Auth validates the APK's <code>SHA-1</code> signature. Providing <code>DEBUG_KEYSTORE_BASE64</code> in GitHub Secrets ensures CI builds match the SHA-1 registered in Firebase. You can inspect SHA-1 anytime inside the in-app <strong>Sign-in Diagnostics</strong> dialog.",
-          q3_t: "Is the app optimized for tablets and foldables?",
-          q3_b: "Yes. At <code>780dp+</code> the sign-in screen splits into a two-pane layout, and at <code>840dp+</code> the workspace unlocks a canonical Material 3 <code>NavigationRail</code>, docked history drawer, and right-hand run inspector (<code>1120dp+</code>).",
-          q4_t: "Why zero heavy blur and how are animations kept smooth?",
-          q4_b: "Full-screen RenderEffect blur passes tax mobile GPUs. Replacing them with crisp Material 3 tonal surface layering and GPU-only <code>graphicsLayer</code> spring physics keeps scrolling and morphing locked at 60–120 FPS.",
-          dl_eyebrow: "Ready to Run",
-          dl_title: "Get AI Studio Mobile v1.8",
-          dl_desc: "Grab the latest APK artifact from GitHub Releases / Actions or compile locally with Gradle.",
-          dl_btn_apk: "Latest Release APK",
-          dl_btn_ci: "GitHub Actions Builds",
-          req_os: "OS Support",
-          req_arch: "UI Stack",
-          req_backend: "Cloud & AI",
-          req_local: "Local Build",
-          footer_note: "Material You Design • Zero-Trust Firestore Rules • No Hardcoded API Keys"
+      /* ── Exact Mathematical Shapes from ExpressiveShapes.kt ───────── */
+      function buildPolarPath(lobes, depth, phaseRad, steps = 64) {
+        const cx = 50, cy = 50, baseR = 46 * (1 - depth);
+        let d = "";
+        for (let i = 0; i < steps; i++) {
+          const theta = (Math.PI * 2 * i) / steps;
+          const r = baseR * (1 + depth * Math.cos(lobes * theta + phaseRad));
+          const x = (cx + r * Math.cos(theta)).toFixed(2);
+          const y = (cy + r * Math.sin(theta)).toFixed(2);
+          d += (i === 0 ? "M" : "L") + x + "," + y;
         }
+        return d + "Z";
+      }
+
+      function buildSuperellipsePath(exp, steps = 56) {
+        const rx = 44, ry = 44, inv = 2 / exp;
+        let d = "";
+        for (let i = 0; i < steps; i++) {
+          const theta = (Math.PI * 2 * i) / steps;
+          const c = Math.cos(theta), s = Math.sin(theta);
+          const x = (50 + rx * Math.sign(c) * Math.pow(Math.abs(c), inv)).toFixed(2);
+          const y = (50 + ry * Math.sign(s) * Math.pow(Math.abs(s), inv)).toFixed(2);
+          d += (i === 0 ? "M" : "L") + x + "," + y;
+        }
+        return d + "Z";
+      }
+
+      function buildPinwheelPath(blades = 4, depth = 0.16, twist = 0.55, steps = 64) {
+        const cx = 50, cy = 50, baseR = 46 * (1 - depth);
+        let d = "";
+        for (let i = 0; i < steps; i++) {
+          const theta = (Math.PI * 2 * i) / steps;
+          const wave = Math.cos(blades * theta + twist * Math.sin(blades * theta));
+          const r = baseR * (1 + depth * wave);
+          const x = (cx + r * Math.cos(theta)).toFixed(2);
+          const y = (cy + r * Math.sin(theta)).toFixed(2);
+          d += (i === 0 ? "M" : "L") + x + "," + y;
+        }
+        return d + "Z";
+      }
+
+      const shapePaths = {
+        squircle: buildSuperellipsePath(3.2),
+        tightSquircle: buildSuperellipsePath(4.2),
+        clover: buildPolarPath(4, 0.17, Math.PI / 4),
+        scallop: buildPolarPath(8, 0.095, 0),
+        cookie7: buildPolarPath(7, 0.105, 0),
+        softHex: buildPolarPath(6, 0.11, Math.PI / 6),
+        wavy: buildPolarPath(12, 0.065, 0),
+        gem: buildPolarPath(4, 0.12, 0),
+        pinwheel: buildPinwheelPath(4, 0.16, 0.55),
+        starburst: buildPolarPath(10, 0.085, 0),
+        sunny: buildPolarPath(14, 0.07, 0),
+        pebble: "M18,10 H62 A28,28 0 0 1 90,38 V62 A28,28 0 0 1 62,90 H30 A20,20 0 0 1 10,70 V18 A8,8 0 0 1 18,10 Z"
       };
 
-      const screens = {
-        chat: {
-          ru: `
-            <div class="mock-card mock-card--accent">
-              <strong style="font-family:var(--font-display);font-size:0.86rem;">Spark Free Tier • 98% RPD</strong>
-              <div style="font-size:0.74rem;opacity:0.88;margin-top:3px;">Google Search • Python • Think Mode</div>
+      function injectShape(svgEl, key, fill = "currentColor") {
+        if (!svgEl || !shapePaths[key]) return;
+        svgEl.innerHTML = `<path d="${shapePaths[key]}" fill="${fill}" />`;
+      }
+
+      injectShape(document.getElementById("brandShapeSvg"), "cookie7");
+      injectShape(document.getElementById("bgShapeTL"), "scallop");
+      injectShape(document.getElementById("bgShapeTR"), "clover");
+      injectShape(document.getElementById("bgShapeBL"), "starburst");
+      document.querySelectorAll("svg[data-shape]").forEach((svg) => {
+        injectShape(svg, svg.dataset.shape);
+      });
+
+      /* ── Populate Interactive Material 3 Expressive Shapes Grid ───── */
+      const showcaseShapes = [
+        { key: "clover", label: "Clover", color: "var(--primary)" },
+        { key: "scallop", label: "ScallopFlower", color: "var(--secondary)" },
+        { key: "cookie7", label: "Cookie7", color: "var(--tertiary)" },
+        { key: "starburst", label: "Starburst", color: "var(--primary)" },
+        { key: "pinwheel", label: "Pinwheel", color: "var(--secondary)" },
+        { key: "squircle", label: "Squircle", color: "var(--tertiary)" },
+        { key: "softHex", label: "SoftHexFlower", color: "var(--primary)" },
+        { key: "wavy", label: "WavyCircle", color: "var(--secondary)" },
+        { key: "gem", label: "GemDiamond", color: "var(--tertiary)" },
+        { key: "sunny", label: "SunnyBurst", color: "var(--primary)" },
+        { key: "tightSquircle", label: "TightSquircle", color: "var(--secondary)" },
+        { key: "pebble", label: "Pebble", color: "var(--tertiary)" }
+      ];
+
+      const shapesGrid = document.getElementById("shapesGrid");
+      showcaseShapes.forEach((s) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "shape-tile";
+        btn.setAttribute("aria-label", s.label);
+        btn.innerHTML = `
+          <div class="shape-svg-wrap" style="color:${s.color}">
+            <svg viewBox="0 0 100 100" width="58" height="58">
+              <path d="${shapePaths[s.key]}" fill="currentColor"></path>
+            </svg>
+          </div>
+          <span class="name">${s.label}</span>
+        `;
+        btn.addEventListener("click", () => {
+          btn.classList.add("is-popped", "is-spinning");
+          setTimeout(() => btn.classList.remove("is-popped"), 200);
+          setTimeout(() => btn.classList.remove("is-spinning"), 560);
+        });
+        shapesGrid.appendChild(btn);
+      });
+
+      /* ── Neighbor Wave Connected Button Group ─────────────────────── */
+      const waveBtns = Array.from(document.querySelectorAll("#waveGroup .wave-btn"));
+      waveBtns.forEach((btn, idx) => {
+        btn.addEventListener("click", () => {
+          waveBtns.forEach((b, i) => {
+            b.classList.toggle("is-active", i === idx);
+            if (Math.abs(i - idx) === 1) {
+              b.classList.add("is-neighbor");
+              setTimeout(() => b.classList.remove("is-neighbor"), 300);
+            } else {
+              b.classList.remove("is-neighbor");
+            }
+          });
+        });
+      });
+
+      /* ── Real Libraries Dataset (exact versions from libs.versions.toml) */
+      const libraries = [
+        { name: "Kotlin", ver: "2.4.21", cat: "ui", ru: "Основной язык приложения с корутинами и строгой типизацией", en: "Primary app language with coroutines and strict typing" },
+        { name: "Jetpack Compose BOM", ver: "2024.09", cat: "ui", ru: "Декларативный UI и кастомная пружинная физика Material 3 Expressive", en: "Declarative UI with custom Material 3 Expressive spring physics" },
+        { name: "Material 3 & Icons", ver: "M3E", cat: "ui", ru: "Динамические цвета Monet, адаптивные сетки и NavigationRail", en: "Dynamic Monet colors, adaptive grids, and NavigationRail" },
+        { name: "AndroidX Activity Compose", ver: "1.10.1", cat: "ui", ru: "Edge-to-Edge отображение, Photo Picker и обработка жестов Back", en: "Edge-to-Edge insets, Photo Picker, and predictive Back handling" },
+        { name: "Google Sans + JetBrains Mono", ver: "Local TTF", cat: "ui", ru: "Встроенные локальные шрифты с кириллицей — без задержек загрузки", en: "Bundled local TTF fonts with Cyrillic support and zero network wait" },
+        { name: "Firebase AI Logic", ver: "BOM 35.1", cat: "ai", ru: "Потоковый Gemini, Thinking-шаги, JSON Schema и Nano Banana без API-ключа", en: "Streaming Gemini, Thinking traces, JSON Schema, and Nano Banana with zero API key" },
+        { name: "Cloud Firestore", ver: "BOM 35.1", cat: "ai", ru: "Атомарная облачная синхронизация чатов и zero-trust правила доступа", en: "Atomic cloud chat sync secured with zero-trust rules" },
+        { name: "Firebase App Check", ver: "BOM 35.1", cat: "ai", ru: "Защита бэкенда с автообновлением токена и диагностикой в Профиле", en: "Backend attestation with self-healing token refresh and diagnostics" },
+        { name: "Jetpack Credential Manager", ver: "1.5.0", cat: "ai", ru: "Современный вход Google One-Tap и быстрое переключение аккаунтов", en: "Modern Google Sign-In flow and seamless account switching" },
+        { name: "Kotlinx Serialization", ver: "1.8.1", cat: "ai", ru: "Типобезопасная сериализация конфигураций, схем и инструментов", en: "Type-safe JSON serialization for configs, schemas, and tools" },
+        { name: "Coil Compose", ver: "2.7.0", cat: "media", ru: "Быстрая асинхронная загрузка и кеширование превью изображений", en: "Fast async image loading and thumbnail caching" },
+        { name: "DataStore Preferences", ver: "1.1.7", cat: "media", ru: "Сохранение палитры, языка, пресетов и пользовательских функций", en: "Persistent preferences for palettes, locale, presets, and custom tools" },
+        { name: "Kotlinx Coroutines", ver: "1.10.2", cat: "media", ru: "Асинхронная работа с потоками, сетью, медиа-кешем и анимациями", en: "Structured concurrency for streaming, I/O, caching, and motion" },
+        { name: "Sandboxed WebView", ver: "Android SDK", cat: "media", ru: "Изолированный Live Preview для HTML5, SVG и React JSX с запретом файлов", en: "Sandboxed Live Preview for HTML5, SVG, and React JSX" },
+        { name: "SpeechRecognizer & TTS", ver: "Android SDK", cat: "media", ru: "Голосовая диктовка AUTO/RU/EN и озвучивание ответов модели", en: "AUTO/RU/EN voice dictation and response read-aloud" },
+        { name: "Robolectric", ver: "4.16.1", cat: "test", ru: "Локальные JVM-тесты критичных сценариев без эмулятора", en: "Fast local JVM UI & journey tests without an emulator" },
+        { name: "JUnit", ver: "4.13.2", cat: "test", ru: "Модульные тесты парсеров, моделей, квот и анимационной логики", en: "Unit tests covering parsers, models, quotas, and wave physics" },
+        { name: "AndroidX Core KTX", ver: "1.18.0", cat: "media", ru: "Совместимые утилиты Android 7–17 и FileProvider для безопасного Share", en: "Android 7–17 compatibility helpers and safe FileProvider sharing" }
+      ];
+
+      let currentLang = (navigator.language || "ru").toLowerCase().startsWith("ru") ? "ru" : "en";
+      let currentLibFilter = "all";
+      let currentMode = "chat";
+
+      const catLabels = {
+        ru: { ui: "UI & Material", ai: "AI & Firebase", media: "Медиа & Система", test: "Тесты" },
+        en: { ui: "UI & Material", ai: "AI & Firebase", media: "Media & System", test: "Testing" }
+      };
+
+      function renderLibraries() {
+        const grid = document.getElementById("libGrid");
+        const filtered = currentLibFilter === "all" ? libraries : libraries.filter((l) => l.cat === currentLibFilter);
+        grid.innerHTML = filtered.map((l) => `
+          <article class="lib-card">
+            <div class="lib-top">
+              <h4>${l.name}</h4>
+              <span class="lib-ver">${l.ver}</span>
             </div>
-            <div class="mock-user-bubble">Объясни spring-физику в Compose и покажи пример</div>
-            <div class="mock-ai-bubble">
-              <span style="font-size:0.72rem;font-weight:700;color:var(--primary);">✦ Reasoning • 0.8s</span>
-              <div>Используйте <code>animateDpAsState</code> с <code>spring(0.72f, 580f)</code> для плавного морфинга радиуса без скачков компоновки:</div>
-              <pre class="mock-code">val radius by animateDpAsState(
+            <p>${l[currentLang]}</p>
+            <span class="lib-cat">${catLabels[currentLang][l.cat]}</span>
+          </article>
+        `).join("");
+      }
+
+      document.querySelectorAll("[data-lib-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          currentLibFilter = btn.dataset.libFilter;
+          document.querySelectorAll("[data-lib-filter]").forEach((b) => {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+          renderLibraries();
+        });
+      });
+
+      /* ── Interactive Phone Screens ────────────────────────────────── */
+      const modeScreens = {
+        chat: {
+          model: "✦ Gemini 4 Hydrogen",
+          ru: `
+            <div class="mock-tile mock-tile--tint">
+              <strong>Spark Free • 98% RPD</strong>
+              <div style="font-size:0.73rem;opacity:0.86;margin-top:2px;">Search Grounding · Python · Think</div>
+            </div>
+            <div class="mock-user">Покажи spring-анимацию радиуса в Compose</div>
+            <div class="mock-tile">
+              <div style="font-size:0.72rem;font-weight:700;color:var(--primary);margin-bottom:4px;">✦ Reasoning · 0.7s</div>
+              Анимируй скругление через <code>animateDpAsState</code> с пружиной:
+              <pre class="mock-code">val r by animateDpAsState(
   if (pressed) 12.dp else 28.dp
 )</pre>
             </div>`,
           en: `
-            <div class="mock-card mock-card--accent">
-              <strong style="font-family:var(--font-display);font-size:0.86rem;">Spark Free Tier • 98% RPD</strong>
-              <div style="font-size:0.74rem;opacity:0.88;margin-top:3px;">Google Search • Python • Think Mode</div>
+            <div class="mock-tile mock-tile--tint">
+              <strong>Spark Free • 98% RPD</strong>
+              <div style="font-size:0.73rem;opacity:0.86;margin-top:2px;">Search Grounding · Python · Think</div>
             </div>
-            <div class="mock-user-bubble">Explain Compose spring physics with a clean snippet</div>
-            <div class="mock-ai-bubble">
-              <span style="font-size:0.72rem;font-weight:700;color:var(--primary);">✦ Reasoning • 0.8s</span>
-              <div>Pair <code>animateDpAsState</code> with <code>spring(0.72f, 580f)</code> to morph pill corners smoothly:</div>
-              <pre class="mock-code">val radius by animateDpAsState(
+            <div class="mock-user">Show a Compose spring radius animation</div>
+            <div class="mock-tile">
+              <div style="font-size:0.72rem;font-weight:700;color:var(--primary);margin-bottom:4px;">✦ Reasoning · 0.7s</div>
+              Morph corners cleanly using <code>animateDpAsState</code>:
+              <pre class="mock-code">val r by animateDpAsState(
   if (pressed) 12.dp else 28.dp
 )</pre>
             </div>`
         },
         builder: {
+          model: "⌘ App Builder • React",
           ru: `
-            <div class="mock-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <strong style="font-family:var(--font-display);font-size:0.84rem;">AI Studio Build • React + Live</strong>
-                <span style="font-size:0.7rem;color:var(--emerald);font-weight:700;">3 файла</span>
+            <div class="mock-tile">
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <strong>Проект готов</strong>
+                <span style="color:var(--emerald);font-weight:700;font-size:0.72rem;">3 файла</span>
               </div>
               <pre class="mock-code">src/App.jsx
 src/styles.css
 package.json</pre>
             </div>
-            <div class="mock-card mock-card--accent">
-              <strong style="font-family:var(--font-display);font-size:0.84rem;">WebView Live Preview (360dp)</strong>
-              <p style="font-size:0.76rem;opacity:0.9;margin-top:4px;">Интерактивный рендер HTML / JSX / SVG без перезагрузки. Изолированный sandbox.</p>
+            <div class="mock-tile mock-tile--tint">
+              <strong>Live Preview • 360dp</strong>
+              <p style="font-size:0.75rem;opacity:0.88;margin-top:4px;">Безопасный WebView без доступа к файлам. Переключение в полный экран в один тап.</p>
             </div>`,
           en: `
-            <div class="mock-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <strong style="font-family:var(--font-display);font-size:0.84rem;">AI Studio Build • React + Live</strong>
-                <span style="font-size:0.7rem;color:var(--emerald);font-weight:700;">3 files</span>
+            <div class="mock-tile">
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <strong>Project Generated</strong>
+                <span style="color:var(--emerald);font-weight:700;font-size:0.72rem;">3 files</span>
               </div>
               <pre class="mock-code">src/App.jsx
 src/styles.css
 package.json</pre>
             </div>
-            <div class="mock-card mock-card--accent">
-              <strong style="font-family:var(--font-display);font-size:0.84rem;">WebView Live Preview (360dp)</strong>
-              <p style="font-size:0.76rem;opacity:0.9;margin-top:4px;">Instant sandboxed HTML / JSX / SVG render right inside the studio sheet.</p>
+            <div class="mock-tile mock-tile--tint">
+              <strong>Live Preview • 360dp</strong>
+              <p style="font-size:0.75rem;opacity:0.88;margin-top:4px;">Sandboxed WebView with zero file access and one-tap fullscreen toggle.</p>
             </div>`
         },
         compare: {
+          model: "⇄ Compare A/B",
           ru: `
-            <div class="mock-card">
-              <span style="font-size:0.72rem;font-weight:800;color:var(--primary);">A • Gemini 4 Hydrogen</span>
-              <p style="font-size:0.78rem;color:var(--text-2);margin-top:4px;">Глубокий архитектурный разбор с пошаговым кодом и проверкой edge cases.</p>
+            <div class="mock-tile">
+              <strong style="color:var(--primary);font-size:0.75rem;">A · Gemini 4 Hydrogen</strong>
+              <p style="color:var(--text-2);font-size:0.76rem;margin-top:3px;">Подробная архитектура, edge cases и готовые Compose-компоненты.</p>
             </div>
-            <div class="mock-card">
-              <span style="font-size:0.72rem;font-weight:800;color:var(--tertiary);">B • Gemini 3.8 Flash</span>
-              <p style="font-size:0.78rem;color:var(--text-2);margin-top:4px;">Сверхбыстрый компактный ответ за 0.4s для мгновенного прототипа.</p>
+            <div class="mock-tile">
+              <strong style="color:var(--secondary);font-size:0.75rem;">B · Gemini Helium</strong>
+              <p style="color:var(--text-2);font-size:0.76rem;margin-top:3px;">Лаконичный ответ за 0.4s — идеально для быстрого прототипирования.</p>
             </div>
-            <div class="mock-card mock-card--accent" style="text-align:center;font-weight:700;font-size:0.78rem;">Выбрать лучший ответ в историю ✓</div>`,
+            <div class="mock-tile mock-tile--tint" style="text-align:center;font-weight:700;">Сохранить лучший в историю ✓</div>`,
           en: `
-            <div class="mock-card">
-              <span style="font-size:0.72rem;font-weight:800;color:var(--primary);">A • Gemini 4 Hydrogen</span>
-              <p style="font-size:0.78rem;color:var(--text-2);margin-top:4px;">Deep architectural breakdown with full code and edge-case checks.</p>
+            <div class="mock-tile">
+              <strong style="color:var(--primary);font-size:0.75rem;">A · Gemini 4 Hydrogen</strong>
+              <p style="color:var(--text-2);font-size:0.76rem;margin-top:3px;">Detailed architecture, edge cases, and ready Compose code.</p>
             </div>
-            <div class="mock-card">
-              <span style="font-size:0.72rem;font-weight:800;color:var(--tertiary);">B • Gemini 3.8 Flash</span>
-              <p style="font-size:0.78rem;color:var(--text-2);margin-top:4px;">Ultra-fast 0.4s concise solution ideal for rapid iteration.</p>
+            <div class="mock-tile">
+              <strong style="color:var(--secondary);font-size:0.75rem;">B · Gemini Helium</strong>
+              <p style="color:var(--text-2);font-size:0.76rem;margin-top:3px;">Ultra-fast 0.4s answer built for rapid iteration.</p>
             </div>
-            <div class="mock-card mock-card--accent" style="text-align:center;font-weight:700;font-size:0.78rem;">Commit Winner to History ✓</div>`
+            <div class="mock-tile mock-tile--tint" style="text-align:center;font-weight:700;">Commit Winner to History ✓</div>`
         },
         photo: {
+          model: "◐ Nano Banana 2.1",
           ru: `
-            <div class="mock-card mock-card--accent" style="height:175px;display:flex;flex-direction:column;justify-content:flex-end;">
-              <strong style="font-family:var(--font-display);font-size:0.9rem;">Nano Banana 2.1 • 4K</strong>
-              <span style="font-size:0.74rem;opacity:0.88;">16:9 • Cinematic Lighting • MediaStore</span>
+            <div class="mock-tile mock-tile--tint" style="height:170px;display:flex;flex-direction:column;justify-content:flex-end;">
+              <strong style="font-size:0.9rem;">4K · 16:9 · Obsidian Dusk</strong>
+              <span style="font-size:0.74rem;opacity:0.86;">Правка фото и экспорт в MediaStore</span>
             </div>
-            <div class="mock-card">
-              <strong style="font-size:0.80rem;">Стилевые пресеты и ретушь фото</strong>
-              <p style="font-size:0.75rem;color:var(--text-2);margin-top:4px;">Генерация с нуля или image-to-image прямо с камеры или галереи.</p>
+            <div class="mock-tile">
+              <strong>Встроенная медиагалерея</strong>
+              <p style="color:var(--text-2);font-size:0.76rem;margin-top:3px;">Зум-просмотр, быстрый AI Edit, сохранение и отправка в один клик.</p>
             </div>`,
           en: `
-            <div class="mock-card mock-card--accent" style="height:175px;display:flex;flex-direction:column;justify-content:flex-end;">
-              <strong style="font-family:var(--font-display);font-size:0.9rem;">Nano Banana 2.1 • 4K</strong>
-              <span style="font-size:0.74rem;opacity:0.88;">16:9 • Cinematic Lighting • MediaStore</span>
+            <div class="mock-tile mock-tile--tint" style="height:170px;display:flex;flex-direction:column;justify-content:flex-end;">
+              <strong style="font-size:0.9rem;">4K · 16:9 · Obsidian Dusk</strong>
+              <span style="font-size:0.74rem;opacity:0.86;">Photo remixing & MediaStore export</span>
             </div>
-            <div class="mock-card">
-              <strong style="font-size:0.80rem;">Style Presets & Image Editing</strong>
-              <p style="font-size:0.75rem;color:var(--text-2);margin-top:4px;">Generate from scratch or remix photos straight from camera & Photo Picker.</p>
+            <div class="mock-tile">
+              <strong>Built-in Media Gallery</strong>
+              <p style="color:var(--text-2);font-size:0.76rem;margin-top:3px;">Zoom view, instant AI Edit, gallery save, and quick share.</p>
             </div>`
         }
       };
 
-      function applyLanguage(lang) {
+      function renderMode(mode) {
+        currentMode = mode;
+        const data = modeScreens[mode];
+        document.getElementById("phoneModelLabel").textContent = data.model;
+        const body = document.getElementById("phoneBody");
+        body.style.animation = "none";
+        void body.offsetWidth;
+        body.style.animation = "";
+        body.innerHTML = data[currentLang];
+        document.querySelectorAll(".mode-item").forEach((b) => {
+          b.setAttribute("aria-selected", b.dataset.mode === mode ? "true" : "false");
+        });
+      }
+
+      document.querySelectorAll(".mode-item").forEach((btn) => {
+        btn.addEventListener("click", () => renderMode(btn.dataset.mode));
+      });
+
+      /* ── Bilingual Dictionary (RU / EN) ───────────────────────────── */
+      const i18n = {
+        ru: {
+          nav_features: "Возможности",
+          nav_shapes: "Фигуры и анимации",
+          nav_libs: "Библиотеки",
+          nav_updates: "Обновления",
+          nav_faq: "База знаний",
+          hero_base_pill: "На базе Gemini 4 Hydrogen",
+          hero_headline: "AI Studio, который не подводит",
+          hero_tagline: "Без API-ключей, подписок, рекламы и полностью бесплатно — в чистом Material 3 Expressive",
+          hero_cta_kb: "База знаний",
+          hero_cta_dl: "Скачать APK",
+          hero_scroll: "Листай вниз — внутри живое превью и фигуры Material 3",
+          m_chat_t: "Чат и Thinking",
+          m_chat_d: "Потоковые ответы Gemini 4 Hydrogen, Helium и Flash с шагами рассуждений и инструментами.",
+          m_build_t: "App Builder + Live Preview",
+          m_build_d: "Многофайловая генерация React, Kotlin Compose, Node.js и Web с безопасным WebView-превью.",
+          m_cmp_t: "Сравнение A/B",
+          m_cmp_d: "Две модели отвечают одновременно — выбирай лучший вариант и сохраняй в историю.",
+          m_photo_t: "Фото AI 1K–4K",
+          m_photo_d: "Nano Banana 2.1, правка фото по промпту, стилевые пресеты и сохранение в Галерею.",
+          mock_hint: "Промпт, фото, PDF или код…",
+          sh_chip: "Material 3 Expressive Engine",
+          sh_title: "Живые фигуры и пружинная физика",
+          sh_desc: "Нажимай на любую фигуру из движка приложения — она отскакивает, вращается и меняет форму с той же кривой пружины, что и в Android 16/17 интерфейсе.",
+          wave_t: "Волна соседних кнопок (Neighbor Wave)",
+          wave_d: "Кликни любую кнопку в связной группе — скруглится активная, а соседи мягко отпружинят.",
+          w_1: "Быстрый", w_2: "Баланс", w_3: "Глубокий", w_4: "Код",
+          feat_chip: "Возможности",
+          feat_title: "Всё нужное для работы с Gemini — без лишнего шума",
+          f1_t: "AI Studio Build и безопасный Live Preview",
+          f1_d: "Создавай многофайловые проекты на React (JSX), Kotlin Compose, Node.js (Express) и HTML5 прямо на смартфоне. Обозреватель файлов и изолированный WebView показывают живой результат в формате 360dp или на весь экран.",
+          f2_t: "Zero-Blur 120 FPS",
+          f2_d: "Без тяжёлых размытий — чистый OLED Obsidian, тональные слои Material 3 и GPU-трансформации graphicsLayer.",
+          f3_t: "Tools, Search & JSON",
+          f3_d: "Google Search с источниками, URL Context, Python Sandbox, Function Calling и визуальный конструктор строгих JSON-схем.",
+          f4_t: "Nano Banana 1K–4K",
+          f4_d: "Генерация изображений и редактирование фото по промпту, стилевые пресеты, 5 форматов и чистый экспорт в Галерею.",
+          f5_t: "Google-вход и Cloud Sync",
+          f5_d: "Jetpack Credential Manager, диагностика SHA-1 и App Check, нулевой риск утечки API-ключей и правила zero-trust Firestore.",
+          pal_chip: "Material You / Monet",
+          pal_title: "Переключи акцент — преобрази весь сайт",
+          pal_desc: "Как и в приложении на Android 12–17, динамическая палитра мгновенно меняет атмосферное свечение, кнопки, бейджи, фигуры и превью экрана.",
+          p_lav: "Основная тема сайта", p_sap: "Чистый акцент AI", p_em: "Свежий изумруд", p_cor: "Тёплый коралл",
+          lib_chip: "Библиотеки и стек",
+          lib_title: "На чём построено приложение",
+          lib_desc: "Только актуальные нативные библиотеки Android, Jetpack Compose и Firebase — без тяжёлых веб-обёрток.",
+          lf_all: "Все", lf_ui: "UI & Material", lf_ai: "AI & Firebase", lf_media: "Медиа & Система", lf_test: "Тесты",
+          up_chip: "Обновления",
+          up_title: "Что нового в последних релизах",
+          up_latest: "Актуальная",
+          u18_1: "Поддержка Gemini 4 Hydrogen и Gemini Helium на Spark",
+          u18_2: "Полный рефакторинг Zero-Blur 120 FPS и оптимизация планшетов",
+          u18_3: "Шрифты Google Sans + JetBrains Mono и чистая геометрия шапки",
+          u18_4: "Улучшены Live Preview, галерея, скролл шторок и доступность 48dp",
+          u17_1: "Генерация проектов React, Android Compose, Node.js и Web",
+          u17_2: "Вкладка «Файлы» с копированием и отправкой бандла",
+          u17_3: "Изолированный WebView Live Preview (Телефон 360dp / Весь экран)",
+          u16_1: "11 органических фигур Material 3 Expressive и neighbor wave",
+          u16_2: "Compare A/B, Function Calling и конструктор JSON-схем",
+          u16_3: "Диагностика SHA-1 и автообновление токенов App Check",
+          faq_chip: "База знаний",
+          faq_title: "Частые вопросы",
+          q1_t: "Нужен ли свой платный API-ключ Gemini?",
+          q1_b: "Нет. Запросы к Gemini и Nano Banana проходят через <strong>Firebase AI Logic</strong> под защитой <strong>App Check</strong> — хранить ключ на устройстве не нужно.",
+          q2_t: "Как безопасно работает Live Preview?",
+          q2_b: "Встроенный <code>WebView</code> запускается в песочнице с <code>allowFileAccess = false</code>, отключённым доступом к контенту и блокировкой смешанного HTTP-контента.",
+          q3_t: "Поддерживаются ли планшеты и складные экраны?",
+          q3_b: "Да: двухпанельный экран входа от <code>780dp</code>, боковая панель <code>NavigationRail</code> от <code>840dp</code> и удобная работа на широких экранах без растянутых кнопок.",
+          q4_t: "Где исходный код и инструкция по сборке?",
+          q4_b: "Вся техническая документация, настройка секретов <code>DEBUG_KEYSTORE_BASE64</code>, структура модулей и команды сборки вынесены отдельно в <code>README.md</code> репозитория.",
+          dl_title: "Попробуй AI Studio на Android",
+          dl_desc: "Скачай свежий APK из релизов GitHub или загляни в README, чтобы собрать проект локально одной командой Gradle.",
+          dl_apk: "Скачать Release APK",
+          dl_ci: "GitHub Actions",
+          dl_readme: "Технический README",
+          footer_copy: "Kotlin • Jetpack Compose • Firebase AI Logic"
+        },
+        en: {
+          nav_features: "Features",
+          nav_shapes: "Shapes & Motion",
+          nav_libs: "Libraries",
+          nav_updates: "Updates",
+          nav_faq: "Knowledge Base",
+          hero_base_pill: "Powered by Gemini 4 Hydrogen",
+          hero_headline: "AI Studio that never lets you down",
+          hero_tagline: "No API keys, no subscriptions, no ads — completely free in clean Material 3 Expressive",
+          hero_cta_kb: "Knowledge Base",
+          hero_cta_dl: "Download APK",
+          hero_scroll: "Scroll down for live preview & Material 3 shapes",
+          m_chat_t: "Chat & Thinking",
+          m_chat_d: "Streaming Gemini 4 Hydrogen, Helium, and Flash replies with reasoning traces and tools.",
+          m_build_t: "App Builder + Live Preview",
+          m_build_d: "Multi-file React, Kotlin Compose, Node.js, and Web generation with sandboxed WebView preview.",
+          m_cmp_t: "Compare A/B",
+          m_cmp_d: "Run two models side by side and commit the strongest answer to history.",
+          m_photo_t: "Photo AI 1K–4K",
+          m_photo_d: "Nano Banana 2.1, prompt editing, style presets, and MediaStore gallery export.",
+          mock_hint: "Prompt, photo, PDF, or code…",
+          sh_chip: "Material 3 Expressive Engine",
+          sh_title: "Living Shapes & Spring Physics",
+          sh_desc: "Tap any organic shape straight from the app engine — it bounces, rotates, and morphs with the same spring curves as Android 16/17.",
+          wave_t: "Neighbor Wave Button Group",
+          wave_d: "Click any segment in the connected group — the active pill rounds while neighbors gently bounce.",
+          w_1: "Fast", w_2: "Balanced", w_3: "Deep", w_4: "Code",
+          feat_chip: "Capabilities",
+          feat_title: "Everything Gemini — Zero Clutter",
+          f1_t: "AI Studio Build & Sandboxed Live Preview",
+          f1_d: "Generate multi-file React (JSX), Kotlin Compose, Node.js (Express), and HTML5 apps right on your phone. Inspect files and run live in 360dp phone or fullscreen mode.",
+          f2_t: "Zero-Blur 120 FPS",
+          f2_d: "No heavy blur passes — pure OLED Obsidian, tonal Material 3 layering, and GPU-only graphicsLayer transforms.",
+          f3_t: "Tools, Search & JSON",
+          f3_d: "Google Search grounding, URL Context, Python Sandbox, Function Calling, and strict JSON Schema builder.",
+          f4_t: "Nano Banana 1K–4K",
+          f4_d: "Text-to-image generation, photo editing, style presets, 5 aspect ratios, and clean gallery export.",
+          f5_t: "Google Sign-In & Cloud Sync",
+          f5_d: "Jetpack Credential Manager, SHA-1 & App Check diagnostics, zero exposed API keys, and zero-trust Firestore rules.",
+          pal_chip: "Material You / Monet",
+          pal_title: "Switch the accent — transform the entire site",
+          pal_desc: "Just like Android 12–17 dynamic color, every palette updates the hero atmosphere, shapes, buttons, badges, and phone preview live.",
+          p_lav: "Default site theme", p_sap: "Classic AI blue", p_em: "Fresh emerald", p_cor: "Warm coral",
+          lib_chip: "Libraries & Stack",
+          lib_title: "Built on modern native libraries",
+          lib_desc: "Real Android, Jetpack Compose, and Firebase libraries — zero heavy web wrappers.",
+          lf_all: "All", lf_ui: "UI & Material", lf_ai: "AI & Firebase", lf_media: "Media & System", lf_test: "Testing",
+          up_chip: "Updates",
+          up_title: "What's new in recent releases",
+          up_latest: "Latest",
+          u18_1: "Added Gemini 4 Hydrogen & Gemini Helium support on Spark",
+          u18_2: "Full Zero-Blur 120 FPS pass and tablet layout polish",
+          u18_3: "Google Sans + JetBrains Mono typography and clean header geometry",
+          u18_4: "Improved Live Preview, gallery, sheet scrolling, and 48dp targets",
+          u17_1: "Multi-stack generation for React, Android Compose, Node.js, and Web",
+          u17_2: "Files tab with copy and full bundle sharing",
+          u17_3: "Sandboxed WebView Live Preview (360dp phone / fullscreen)",
+          u16_1: "11 organic Material 3 Expressive shapes & neighbor wave physics",
+          u16_2: "Compare A/B, Function Calling, and JSON Schema builder",
+          u16_3: "SHA-1 diagnostics and self-healing App Check tokens",
+          faq_chip: "Knowledge Base",
+          faq_title: "Frequently Asked Questions",
+          q1_t: "Do I need a paid Gemini API key?",
+          q1_b: "No. Gemini and Nano Banana calls run through <strong>Firebase AI Logic</strong> protected by <strong>App Check</strong> — no key is stored on device.",
+          q2_t: "How is Live Preview sandboxed?",
+          q2_b: "The embedded <code>WebView</code> enforces <code>allowFileAccess = false</code>, disables content access, and blocks mixed HTTP content.",
+          q3_t: "Does it support tablets and foldables?",
+          q3_b: "Yes: two-pane sign-in from <code>780dp</code>, side <code>NavigationRail</code> from <code>840dp</code>, and comfortable wide-screen spacing.",
+          q4_t: "Where are the source code and build instructions?",
+          q4_b: "Developer docs, <code>DEBUG_KEYSTORE_BASE64</code> secrets, module layout, and Gradle commands live separately in the repository's <code>README.md</code>.",
+          dl_title: "Try AI Studio on Android",
+          dl_desc: "Grab the latest APK from GitHub Releases or read the technical README to build locally with Gradle.",
+          dl_apk: "Download Release APK",
+          dl_ci: "GitHub Actions",
+          dl_readme: "Developer README",
+          footer_copy: "Kotlin • Jetpack Compose • Firebase AI Logic"
+        }
+      };
+
+      function applyLang(lang) {
         currentLang = lang;
         root.lang = lang;
-        langBtn.textContent = lang.toUpperCase();
+        document.getElementById("langCode").textContent = lang.toUpperCase();
         const dict = i18n[lang];
         document.querySelectorAll("[data-i18n]").forEach((el) => {
-          const key = el.getAttribute("data-i18n");
-          if (dict[key] !== undefined) {
-            el.innerHTML = dict[key];
+          const k = el.dataset.i18n;
+          if (dict[k] !== undefined) el.innerHTML = dict[k];
+        });
+        renderMode(currentMode);
+        renderLibraries();
+      }
+
+      document.getElementById("langToggle").addEventListener("click", () => {
+        applyLang(currentLang === "ru" ? "en" : "ru");
+      });
+
+      /* ── Theme Toggle (Dual Sun/Moon Pill) ────────────────────────── */
+      const lightBtn = document.getElementById("themeLightBtn");
+      const darkBtn = document.getElementById("themeDarkBtn");
+
+      function setTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        lightBtn.setAttribute("aria-pressed", theme === "light" ? "true" : "false");
+        darkBtn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", theme === "dark" ? "#0b0a0e" : "#f7f4fc");
+      }
+
+      lightBtn.addEventListener("click", () => setTheme("light"));
+      darkBtn.addEventListener("click", () => setTheme("dark"));
+
+      /* ── Monet Palette Switcher ───────────────────────────────────── */
+      document.querySelectorAll(".pal-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const pal = btn.dataset.palette;
+          root.setAttribute("data-palette", pal);
+          document.querySelectorAll(".pal-btn").forEach((b) => {
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+          });
+        });
+      });
+
+      /* ── Smooth Accordion ─────────────────────────────────────────── */
+      document.querySelectorAll(".faq-item").forEach((item) => {
+        const trigger = item.querySelector(".faq-btn");
+        trigger.addEventListener("click", () => {
+          const open = item.getAttribute("data-open") === "true";
+          item.setAttribute("data-open", open ? "false" : "true");
+          trigger.setAttribute("aria-expanded", open ? "false" : "true");
+        });
+      });
+
+      /* ── Scroll Topbar Glass & Reveals ────────────────────────────── */
+      const topbar = document.getElementById("topbar");
+      window.addEventListener("scroll", () => {
+        topbar.classList.toggle("is-scrolled", window.scrollY > 24);
+      }, { passive: true });
+
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            io.unobserve(entry.target);
           }
         });
-        renderScreen(currentScreen);
-      }
+      }, { threshold: 0.1 });
+      document.querySelectorAll(".reveal:not(.is-visible)").forEach((el) => io.observe(el));
 
-      function renderScreen(name) {
-        currentScreen = name;
-        screenBody.innerHTML = screens[name][currentLang];
-        document.querySelectorAll(".device-tab").forEach((btn) => {
-          btn.setAttribute("aria-selected", btn.dataset.screen === name ? "true" : "false");
+      /* ── Subtle pointer tilt on phone frame ───────────────────────── */
+      const phoneFrame = document.getElementById("phoneFrame");
+      if (phoneFrame && window.matchMedia("(pointer: fine)").matches) {
+        phoneFrame.addEventListener("mousemove", (e) => {
+          const r = phoneFrame.getBoundingClientRect();
+          const x = (e.clientX - r.left) / r.width - 0.5;
+          const y = (e.clientY - r.top) / r.height - 0.5;
+          phoneFrame.style.transform = `perspective(900px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg) translateY(-4px)`;
+        });
+        phoneFrame.addEventListener("mouseleave", () => {
+          phoneFrame.style.transform = "";
         });
       }
 
-      function setPalette(name) {
-        root.setAttribute("data-palette", name);
-        document.querySelectorAll("[data-palette-btn]").forEach((btn) => {
-          btn.setAttribute("aria-pressed", btn.dataset.paletteBtn === name ? "true" : "false");
-        });
-      }
-
-      function toggleTheme() {
-        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
-        root.setAttribute("data-theme", next);
-        themeBtn.textContent = next === "dark" ? "☾" : "☀";
-      }
-
-      themeBtn.addEventListener("click", toggleTheme);
-      langBtn.addEventListener("click", () => applyLanguage(currentLang === "ru" ? "en" : "ru"));
-
-      document.querySelectorAll("[data-palette-btn]").forEach((btn) => {
-        btn.addEventListener("click", () => setPalette(btn.dataset.paletteBtn));
-      });
-
-      document.querySelectorAll(".device-tab").forEach((btn) => {
-        btn.addEventListener("click", () => renderScreen(btn.dataset.screen));
-      });
-
-      // FAQ smooth spring accordion
-      document.querySelectorAll(".faq-item").forEach((item) => {
-        const trigger = item.querySelector(".faq-trigger");
-        trigger.addEventListener("click", () => {
-          const isOpen = item.getAttribute("data-open") === "true";
-          item.setAttribute("data-open", isOpen ? "false" : "true");
-          trigger.setAttribute("aria-expanded", isOpen ? "false" : "true");
-        });
-      });
-
-      // Subtle pointer parallax on the Android device mockup
-      if (phoneParallax && window.matchMedia("(pointer: fine)").matches) {
-        phoneParallax.addEventListener("mousemove", (e) => {
-          const rect = phoneParallax.getBoundingClientRect();
-          const x = (e.clientX - rect.left) / rect.width - 0.5;
-          const y = (e.clientY - rect.top) / rect.height - 0.5;
-          phoneParallax.style.transform = `perspective(900px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg) translateY(-4px)`;
-        });
-        phoneParallax.addEventListener("mouseleave", () => {
-          phoneParallax.style.transform = "";
-        });
-      }
-
-      // Scroll-triggered Material reveals
-      const observer = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              entry.target.classList.add("is-visible");
-              observer.unobserve(entry.target);
-            }
-          });
-        },
-        { threshold: 0.12 }
-      );
-      document.querySelectorAll(".reveal:not(.is-visible)").forEach((el) => observer.observe(el));
-
-      applyLanguage(currentLang);
+      applyLang(currentLang);
     })();
   </script>
 </body>

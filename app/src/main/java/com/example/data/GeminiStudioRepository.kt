@@ -24,6 +24,7 @@ import com.example.model.StudioSafetyPreset
 import com.example.model.StudioThinkingLevel
 import com.example.model.TokenUsageSummary
 import com.example.model.ToolCallTrace
+import com.example.perf.DevicePerformanceProfile
 import com.example.security.ensureValidAppCheckToken
 import com.example.security.getLastAppCheckDiagnosticError
 import com.google.firebase.Firebase
@@ -61,10 +62,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val TAG = "GeminiStudioRepo"
-private const val DEFAULT_PRIMARY_TIMEOUT_MS = 35_000L
-private const val COMPLEX_PRIMARY_TIMEOUT_MS = 55_000L
-private const val APP_BUILDER_PRIMARY_TIMEOUT_MS = 70_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val DEFAULT_PRIMARY_TIMEOUT_MS = 32_000L
+private const val COMPLEX_PRIMARY_TIMEOUT_MS = 50_000L
+private const val APP_BUILDER_PRIMARY_TIMEOUT_MS = 80_000L
+private const val FIRST_TOKEN_TIMEOUT_MS = 18_000L
+private const val APP_BUILDER_FIRST_TOKEN_TIMEOUT_MS = 28_000L
+private const val FALLBACK_TIMEOUT_MS = 40_000L
 private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
 private const val MAX_FUNCTION_CALL_ROUNDS = 4
 
@@ -75,6 +78,14 @@ private fun resolvePrimaryTimeoutMs(params: StudioInferenceParams): Long {
             params.enableCodeExecution ||
             params.enableFunctionCalling -> COMPLEX_PRIMARY_TIMEOUT_MS
         else -> DEFAULT_PRIMARY_TIMEOUT_MS
+    }
+}
+
+private fun resolveFirstTokenTimeoutMs(params: StudioInferenceParams): Long {
+    return if (params.appPlatform != null || params.thinkingLevel == StudioThinkingLevel.HIGH) {
+        APP_BUILDER_FIRST_TOKEN_TIMEOUT_MS
+    } else {
+        FIRST_TOKEN_TIMEOUT_MS
     }
 }
 
@@ -196,13 +207,16 @@ class GeminiStudioRepository {
             """.trimIndent()
             StudioAppPlatform.ANDROID -> """
                 Стек: Android Kotlin + Jetpack Compose + Material 3 + ViewModel (StateFlow).
-                Выведи полноценный модульный проект:
-                1. `app/build.gradle.kts`
-                2. `app/src/main/java/com/example/app/MainActivity.kt`
-                3. `app/src/main/java/com/example/app/ui/AppViewModel.kt`
-                4. `app/src/main/java/com/example/app/ui/AppScreen.kt`
-                5. Краткий `README.md` по запуску.
-                Также при желании добавь краткий интерактивный HTML-прототип экрана (`preview.html`) только если пользователь просит визуальное превью.
+                Работай по циклу: **План → Код → Самопроверка → Исправление → Превью**.
+                1. Краткий план (2–3 пункта: экраны, state, логика).
+                2. Полный модульный проект файлами:
+                   - `app/build.gradle.kts`
+                   - `app/src/main/AndroidManifest.xml`
+                   - `app/src/main/java/com/example/app/MainActivity.kt`
+                   - `app/src/main/java/com/example/app/ui/AppViewModel.kt`
+                   - `app/src/main/java/com/example/app/ui/AppScreen.kt`
+                3. Раздел `### Самопроверка`: проверь package, импорты Compose/Material 3, сбалансированность скобок `{}`/`()` и корректность XML; если нашёл недочёт — сразу выведи исправленную версию файла.
+                4. ОБЯЗАТЕЛЬНО выведи компактный автономный `preview.html` (HTML5 + CSS + Vanilla JS без внешних CDN, тёмная тема Obsidian, ширина мобильного экрана ~360px, рабочие кнопки/переходы) — это интерактивный макет интерфейса для Live Preview.
             """.trimIndent()
             StudioAppPlatform.NODE_JS -> """
                 Стек: Node.js (ESM), Express/Fastify, чистая архитектура маршрутов и валидация.
@@ -246,14 +260,16 @@ class GeminiStudioRepository {
         val tools = buildToolsList(params)
         val stops = params.stopSequences.map { it.trim() }.filter { it.isNotEmpty() }.take(5)
         val thinkingMinTokens = when (safeLevel) {
-            StudioThinkingLevel.HIGH -> 4096
-            StudioThinkingLevel.MEDIUM -> 2048
+            StudioThinkingLevel.HIGH -> 2048
+            StudioThinkingLevel.MEDIUM -> 1024
             else -> 128
         }
-        val requestedMaxTokens = maxOf(
-            if (params.appPlatform != null) maxOf(params.maxOutputTokens, 8192) else params.maxOutputTokens,
-            thinkingMinTokens
-        )
+        val baseMaxTokens = if (params.appPlatform != null) {
+            params.maxOutputTokens.coerceIn(4096, 8192)
+        } else {
+            params.maxOutputTokens
+        }
+        val requestedMaxTokens = maxOf(baseMaxTokens, thinkingMinTokens)
 
         return Firebase.ai.generativeModel(
             modelName = params.model.modelId,
@@ -473,10 +489,15 @@ class GeminiStudioRepository {
             params.safetyPreset == StudioSafetyPreset.STANDARD
 
         val primaryModel = if (isDefaultAnchor) defaultModelAnchor else buildChatModel(params)
-        val fallbackModel = if (allowFallback && params.model != StudioModelOption.GEMINI_3_5_FLASH_LITE) {
+        val fallbackOption = when (params.model) {
+            StudioModelOption.GEMINI_4_HYDROGEN -> StudioModelOption.GEMINI_HELIUM
+            StudioModelOption.GEMINI_3_5_FLASH_LITE -> null
+            else -> StudioModelOption.GEMINI_3_5_FLASH_LITE
+        }
+        val fallbackModel = if (allowFallback && fallbackOption != null) {
             buildChatModel(
                 params.copy(
-                    model = StudioModelOption.GEMINI_3_5_FLASH_LITE,
+                    model = fallbackOption,
                     thinkingLevel = StudioThinkingLevel.MINIMAL,
                     includeThoughts = false
                 )
@@ -516,7 +537,14 @@ class GeminiStudioRepository {
         val retrievedUrls = linkedSetOf<String>()
         val toolCallTraces = mutableListOf<ToolCallTrace>()
 
-        suspend fun runAttempt(model: GenerativeModel, modelId: String, timeoutMs: Long): String {
+        val firstTokenTimeoutMs = resolveFirstTokenTimeoutMs(params)
+
+        suspend fun runAttempt(
+            model: GenerativeModel,
+            modelId: String,
+            timeoutMs: Long,
+            enforceFirstTokenWatchdog: Boolean
+        ): String {
             thoughtsBuf.clear()
             answerBuf.clear()
             lastUsage = null
@@ -526,6 +554,9 @@ class GeminiStudioRepository {
             toolCallTraces.clear()
             var lastFinishReasonName: String? = null
             var blockReasonName: String? = null
+            var lastEmitMs = 0L
+            var hasEmittedAny = false
+            val attemptStartedMs = System.currentTimeMillis()
 
             return withTimeout(timeoutMs) {
                 val chat = model.startChat(history = sdkHistory)
@@ -536,6 +567,11 @@ class GeminiStudioRepository {
                     val roundFunctionCalls = mutableListOf<FunctionCallPart>()
 
                     chat.sendMessageStream(nextInput).collect { chunk ->
+                        if (enforceFirstTokenWatchdog && answerBuf.isEmpty() && thoughtsBuf.isEmpty() &&
+                            (System.currentTimeMillis() - attemptStartedMs) > firstTokenTimeoutMs
+                        ) {
+                            throw IllegalStateException("Timeout waiting for first answer token from $modelId")
+                        }
                         chunk.promptFeedback?.blockReason?.name?.let { blockReasonName = it }
                         val candidate = chunk.candidates.firstOrNull()
                         candidate?.finishReason?.name?.let { lastFinishReasonName = it }
@@ -615,7 +651,13 @@ class GeminiStudioRepository {
                             um.retrievedUrl?.takeIf { it.isNotBlank() }?.let { retrievedUrls.add(it) }
                         }
 
-                        if (answerBuf.isNotEmpty() || thoughtsBuf.isNotEmpty()) {
+                        val nowMs = System.currentTimeMillis()
+                        val emitIntervalMs = DevicePerformanceProfile.streamEmitIntervalMs
+                        if ((answerBuf.isNotEmpty() || thoughtsBuf.isNotEmpty()) &&
+                            (!hasEmittedAny || (nowMs - lastEmitMs) >= emitIntervalMs)
+                        ) {
+                            hasEmittedAny = true
+                            lastEmitMs = nowMs
                             emit(
                                 StreamEvent.Chunk(
                                     accumulatedText = answerBuf.toString(),
@@ -668,41 +710,82 @@ class GeminiStudioRepository {
                         hasThoughts = thoughtsBuf.isNotBlank()
                     )
                 }
+                emit(
+                    StreamEvent.Chunk(
+                        accumulatedText = trimmedAnswer,
+                        accumulatedThoughts = thoughtsBuf.toString(),
+                        activeModelId = modelId
+                    )
+                )
                 trimmedAnswer
             }
         }
 
         var usedModelId = params.model.modelId
         val primaryTimeout = resolvePrimaryTimeoutMs(params)
+        val hasFallback = fallbackModel != null && fallbackOption != null
+        val effectivePrimaryTimeout = if (hasFallback && params.model == StudioModelOption.GEMINI_4_HYDROGEN) {
+            minOf(primaryTimeout, if (params.appPlatform != null) 45_000L else 24_000L)
+        } else {
+            primaryTimeout
+        }
         val resultText = try {
             ensureAppCheckReady(forceRefresh = false)
             try {
-                runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+                runAttempt(
+                    model = primaryModel,
+                    modelId = params.model.modelId,
+                    timeoutMs = effectivePrimaryTimeout,
+                    enforceFirstTokenWatchdog = hasFallback
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (isAppCheckOr403Failure(e)) {
                     Log.w(TAG, "Primary hit 403/App Check; recovering token and retrying", e)
                     ensureAppCheckReady(forceRefresh = true)
-                    runAttempt(primaryModel, params.model.modelId, primaryTimeout)
+                    runAttempt(
+                        model = primaryModel,
+                        modelId = params.model.modelId,
+                        timeoutMs = effectivePrimaryTimeout,
+                        enforceFirstTokenWatchdog = hasFallback
+                    )
                 } else {
                     throw e
                 }
             }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            if (fallbackModel == null) throw e
-            Log.w(TAG, "Primary model ${params.model.modelId} timed out; falling back", e)
-            usedModelId = StudioModelOption.GEMINI_3_5_FLASH_LITE.modelId
-            runAttempt(fallbackModel, usedModelId, FALLBACK_TIMEOUT_MS)
+            val partial = answerBuf.toString().trim()
+            if (partial.length >= 250) {
+                Log.w(TAG, "Primary model ${params.model.modelId} timed out late with ${partial.length} chars; returning partial output")
+                partial
+            } else if (fallbackModel == null || fallbackOption == null) {
+                throw e
+            } else {
+                Log.w(TAG, "Primary model ${params.model.modelId} timed out; falling back to ${fallbackOption.modelId}", e)
+                usedModelId = fallbackOption.modelId
+                runAttempt(
+                    model = fallbackModel,
+                    modelId = usedModelId,
+                    timeoutMs = FALLBACK_TIMEOUT_MS,
+                    enforceFirstTokenWatchdog = false
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (fallbackModel == null || !isTransientAiFailure(e)) {
+            val isFirstTokenStall = e.message?.contains("first answer token") == true
+            if (fallbackModel == null || fallbackOption == null || (!isFirstTokenStall && !isTransientAiFailure(e))) {
                 throw e
             }
-            Log.w(TAG, "Primary model ${params.model.modelId} hit transient error; falling back", e)
-            usedModelId = StudioModelOption.GEMINI_3_5_FLASH_LITE.modelId
-            runAttempt(fallbackModel, usedModelId, FALLBACK_TIMEOUT_MS)
+            Log.w(TAG, "Primary model ${params.model.modelId} failed/stalled; falling back to ${fallbackOption.modelId}", e)
+            usedModelId = fallbackOption.modelId
+            runAttempt(
+                model = fallbackModel,
+                modelId = usedModelId,
+                timeoutMs = FALLBACK_TIMEOUT_MS,
+                enforceFirstTokenWatchdog = false
+            )
         }
 
         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
@@ -763,6 +846,8 @@ class GeminiStudioRepository {
                         dropTrailingUserTurn = false
                     )
                 )
+                var lastEmitMs = 0L
+                var hasEmittedAny = false
                 chat.sendMessageStream(userContent).collect { chunk ->
                     chunk.promptFeedback?.blockReason?.name?.let { blockReasonName = it }
                     val candidate = chunk.candidates.firstOrNull()
@@ -787,7 +872,13 @@ class GeminiStudioRepository {
                             totalTokens = u.totalTokenCount
                         )
                     }
-                    if (buffer.isNotEmpty() || thoughtsBuf.isNotEmpty()) {
+                    val nowMs = System.currentTimeMillis()
+                    val emitIntervalMs = DevicePerformanceProfile.streamEmitIntervalMs
+                    if ((buffer.isNotEmpty() || thoughtsBuf.isNotEmpty()) &&
+                        (!hasEmittedAny || (nowMs - lastEmitMs) >= emitIntervalMs)
+                    ) {
+                        hasEmittedAny = true
+                        lastEmitMs = nowMs
                         emit(
                             StreamEvent.Chunk(
                                 accumulatedText = "```json\n$buffer\n```",

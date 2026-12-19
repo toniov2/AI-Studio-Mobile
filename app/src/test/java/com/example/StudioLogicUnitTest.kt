@@ -606,4 +606,128 @@ class StudioLogicUnitTest {
         assertTrue(repo.formatReadableAiError(IllegalStateException("FAILED_PRECONDITION: requires Blaze billing")).contains("Blaze"))
         assertTrue(repo.formatReadableAiError(java.net.UnknownHostException("firebase.googleapis.com")).contains("DNS"))
     }
+
+    @Test
+    fun `projectBuildVerifier passes clean android bundle with preview`() {
+        val files = listOf(
+            com.example.ui.GeneratedProjectFile("app/build.gradle.kts", "kts", "plugins { id(\"com.android.application\") }"),
+            com.example.ui.GeneratedProjectFile(
+                "app/src/main/AndroidManifest.xml",
+                "xml",
+                "<manifest><application><activity android:name=\".MainActivity\" /></application></manifest>"
+            ),
+            com.example.ui.GeneratedProjectFile(
+                "app/src/main/java/com/example/app/MainActivity.kt",
+                "kotlin",
+                "package com.example.app\nimport androidx.compose.material3.Scaffold\nclass MainActivity { fun hi() { val s = \"}\" } }"
+            ),
+            com.example.ui.GeneratedProjectFile("preview.html", "html", "<html><body>OK</body></html>")
+        )
+        val report = com.example.ui.ProjectBuildVerifier.verify(
+            files = files,
+            appPlatform = com.example.model.StudioAppPlatform.ANDROID,
+            hasWebPreview = true
+        )
+        assertEquals(0, report.errorCount)
+        assertEquals(0, report.warningCount)
+        assertTrue(report.isAndroidProject)
+        assertTrue(report.steps.all { it.state == com.example.ui.BuildStepState.DONE })
+    }
+
+    @Test
+    fun `projectBuildVerifier catches unbalanced braces missing package broken xml and duplicates`() {
+        val files = listOf(
+            com.example.ui.GeneratedProjectFile("MainActivity.kt", "kotlin", "class MainActivity { fun broken( {"),
+            com.example.ui.GeneratedProjectFile("MainActivity.kt", "kotlin", "package a\nclass Dup {}"),
+            com.example.ui.GeneratedProjectFile("AndroidManifest.xml", "xml", "<manifest><application></manifest>")
+        )
+        val report = com.example.ui.ProjectBuildVerifier.verify(
+            files = files,
+            appPlatform = com.example.model.StudioAppPlatform.ANDROID,
+            hasWebPreview = false
+        )
+        assertTrue(report.errorCount >= 3)
+        assertTrue(report.hasFixableIssues)
+        val fixPrompt = com.example.ui.ProjectBuildVerifier.buildAutoFixPrompt(report, "Demo")
+        assertTrue(fixPrompt.contains("preview.html"))
+        assertTrue(fixPrompt.contains("MainActivity.kt"))
+    }
+
+    @Test
+    fun `termuxGradleBridge sanitizes paths rejects traversal and synthesizes complete gradle scaffold`() {
+        assertEquals(null, com.example.ui.TermuxGradleBridge.sanitizeRelativePath("../../etc/passwd"))
+        assertEquals(null, com.example.ui.TermuxGradleBridge.sanitizeRelativePath("app/../secret.txt"))
+        assertEquals(null, com.example.ui.TermuxGradleBridge.sanitizeRelativePath("   "))
+        assertEquals(
+            "app/src/main/java/com/example/MainActivity.kt",
+            com.example.ui.TermuxGradleBridge.sanitizeRelativePath("/app\\src/main/java/com/example/MainActivity.kt")
+        )
+
+        val slug = com.example.ui.TermuxGradleBridge.sanitizeProjectSlug("Мой Compose App 2026!")
+        assertTrue(slug.matches(Regex("[a-z0-9_-]+")))
+
+        val scaffold = com.example.ui.TermuxGradleBridge.ensureGradleScaffold(
+            files = listOf(
+                com.example.ui.GeneratedProjectFile("MainActivity.kt", "kotlin", "class MainActivity"),
+                com.example.ui.GeneratedProjectFile("../evil.sh", "bash", "rm -rf /")
+            ),
+            projectSlug = "demo_app"
+        )
+        val paths = scaffold.map { it.path }.toSet()
+        assertTrue("app/src/main/java/com/example/app/MainActivity.kt" in paths)
+        assertFalse(paths.any { it.contains("evil") })
+        assertTrue("settings.gradle.kts" in paths)
+        assertTrue("build.gradle.kts" in paths)
+        assertTrue("gradle.properties" in paths)
+        assertTrue("app/build.gradle.kts" in paths)
+        assertTrue("app/src/main/AndroidManifest.xml" in paths)
+        assertTrue("build-apk.sh" in paths)
+
+        val buildScript = scaffold.first { it.path == "build-apk.sh" }.content
+        assertTrue(buildScript.contains("assembleDebug"))
+        assertTrue(buildScript.contains("app-debug.apk"))
+    }
+
+    @Test
+    fun `devicePerformanceProfile adapts caches, dimensions, and stream throttling for legacy low-ram hardware`() {
+        val mib = 1024L * 1024L
+        val legacyTier = com.example.perf.DevicePerformanceProfile.resolveTier(
+            maxHeapBytes = 128L * mib,
+            isLowRamDevice = true,
+            cpuCores = 2
+        )
+        assertEquals(com.example.perf.PerformanceTier.LEGACY_LOW_RAM, legacyTier)
+        assertEquals(4 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(128L * mib, true))
+        assertEquals(320, com.example.perf.DevicePerformanceProfile.computeThumbnailMaxDimensionPx(legacyTier))
+        assertEquals(1024, com.example.perf.DevicePerformanceProfile.computeFullscreenImageMaxDimensionPx(legacyTier))
+        assertEquals(1200, com.example.perf.DevicePerformanceProfile.computeAttachmentImageMaxDimensionPx(legacyTier))
+        assertEquals(0.10, com.example.perf.DevicePerformanceProfile.computeCoilMemoryCachePercent(legacyTier), 0.001)
+        assertEquals(16L * mib, com.example.perf.DevicePerformanceProfile.computeCoilDiskCacheBytes(legacyTier))
+        assertEquals(150L, com.example.perf.DevicePerformanceProfile.computeStreamEmitIntervalMs(legacyTier, 2))
+
+        val midTier = com.example.perf.DevicePerformanceProfile.resolveTier(
+            maxHeapBytes = 256L * mib,
+            isLowRamDevice = false,
+            cpuCores = 4
+        )
+        assertEquals(com.example.perf.PerformanceTier.MID_TIER, midTier)
+        assertEquals(8 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(256L * mib, false))
+        assertEquals(125L, com.example.perf.DevicePerformanceProfile.computeStreamEmitIntervalMs(midTier, 4))
+
+        val modernTier = com.example.perf.DevicePerformanceProfile.resolveTier(
+            maxHeapBytes = 512L * mib,
+            isLowRamDevice = false,
+            cpuCores = 8
+        )
+        assertEquals(com.example.perf.PerformanceTier.MODERN, modernTier)
+        assertEquals(16 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(512L * mib, false))
+        assertEquals(512, com.example.perf.DevicePerformanceProfile.computeThumbnailMaxDimensionPx(modernTier))
+        assertEquals(1600, com.example.perf.DevicePerformanceProfile.computeFullscreenImageMaxDimensionPx(modernTier))
+        assertEquals(100L, com.example.perf.DevicePerformanceProfile.computeStreamEmitIntervalMs(modernTier, 8))
+
+        // Legacy 320px thumbnail bound aggressively downsamples 12MP camera images to avoid OOM
+        val legacySample = LocalMediaCache.calculateInSampleSize(4000, 3000, com.example.perf.DevicePerformanceProfile.computeThumbnailMaxDimensionPx(legacyTier))
+        assertEquals(16, legacySample)
+    }
 }
+

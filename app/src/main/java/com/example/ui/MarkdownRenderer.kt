@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,7 +62,9 @@ import com.example.ui.i18n.LocalStudioStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.StudioCodeTextStyle
 import com.example.ui.theme.expressivePress
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 internal sealed interface MarkdownBlock {
     data class Prose(val text: String) : MarkdownBlock
@@ -113,9 +116,25 @@ private fun rememberSyntaxPalette(): SyntaxPalette {
 @Composable
 fun StudioMarkdownContent(
     markdown: String,
+    isStreaming: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val syncBlocks = remember(markdown) {
+        if (markdown.length <= 2_500) parseMarkdownBlocks(markdown) else null
+    }
+    var cachedBlocks by remember {
+        mutableStateOf(syncBlocks ?: emptyList())
+    }
+    LaunchedEffect(markdown) {
+        if (syncBlocks != null) {
+            cachedBlocks = syncBlocks
+        } else {
+            cachedBlocks = withContext(Dispatchers.Default) {
+                parseMarkdownBlocks(markdown)
+            }
+        }
+    }
+    val blocks = syncBlocks ?: cachedBlocks
 
     SelectionContainer(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -123,7 +142,8 @@ fun StudioMarkdownContent(
                 when (block) {
                     is MarkdownBlock.Code -> CodeBlockCard(
                         language = block.language,
-                        code = block.code
+                        code = block.code,
+                        isStreaming = isStreaming
                     )
                     is MarkdownBlock.Table -> MarkdownTableCard(
                         headers = block.headers,
@@ -145,6 +165,7 @@ fun StudioMarkdownContent(
 fun CodeBlockCard(
     language: String,
     code: String,
+    isStreaming: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStudioStrings.current
@@ -154,8 +175,23 @@ fun CodeBlockCard(
     var copied by remember { mutableStateOf(false) }
     var wrapLines by remember { mutableStateOf(false) }
     val palette = rememberSyntaxPalette()
-    val highlighted = remember(code, language, palette) {
-        highlightCode(code = code, language = language, palette = palette)
+    val shouldHighlight = !isStreaming && code.length <= 4_500 && code.count { it == '\n' } <= 140
+    val highlighted by produceState(
+        AnnotatedString(code),
+        code,
+        language,
+        palette,
+        shouldHighlight
+    ) {
+        value = if (!shouldHighlight) {
+            AnnotatedString(code)
+        } else if (code.length <= 1_000) {
+            highlightCode(code = code, language = language, palette = palette)
+        } else {
+            withContext(Dispatchers.Default) {
+                highlightCode(code = code, language = language, palette = palette)
+            }
+        }
     }
 
     LaunchedEffect(copied) {
@@ -255,7 +291,8 @@ fun CodeBlockCard(
             ) {
                 Text(
                     text = highlighted,
-                    style = StudioCodeTextStyle
+                    style = StudioCodeTextStyle,
+                    color = palette.base
                 )
             }
         }
@@ -387,134 +424,141 @@ private fun QuoteBlockCard(text: String) {
     }
 }
 
+private val NUMBERED_LIST_REGEX = Regex("^(\\d+\\.)\\s+(.*)$")
+
+private sealed interface ParsedProseLine {
+    data class Heading(val level: Int, val content: AnnotatedString) : ParsedProseLine
+    data class Checklist(val checked: Boolean, val nestedPaddingDp: Int, val content: AnnotatedString) : ParsedProseLine
+    data class Bullet(val glyph: String, val nestedPaddingDp: Int, val content: AnnotatedString) : ParsedProseLine
+    data class Numbered(val marker: String, val nestedPaddingDp: Int, val content: AnnotatedString) : ParsedProseLine
+    data class Paragraph(val content: AnnotatedString) : ParsedProseLine
+}
+
 @Composable
 private fun ProseBlock(text: String) {
-    val lines = remember(text) { text.lines() }
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
     val codeFg = MaterialTheme.colorScheme.primary
     val linkColor = MaterialTheme.colorScheme.primary
     val uriHandler = LocalUriHandler.current
-    val numberedListRegex = remember { Regex("^(\\d+\\.)\\s+(.*)$") }
+    val lineCache = remember(codeBg, codeFg, linkColor, uriHandler) {
+        HashMap<String, ParsedProseLine>(64)
+    }
+
+    val parsedLines = remember(text, lineCache) {
+        buildList {
+            text.lineSequence().forEach { rawLine ->
+                if (rawLine.isBlank()) return@forEach
+                val cached = lineCache[rawLine]
+                if (cached != null) {
+                    add(cached)
+                    return@forEach
+                }
+                val indentSpaces = rawLine.takeWhile { it == ' ' || it == '\t' }
+                    .sumOf { if (it == '\t') 4 else 1 }
+                val nestedPaddingDp = 4 + (indentSpaces / 2).coerceAtMost(4) * 14
+                val trimmed = rawLine.trimStart()
+                val numberedMatch = NUMBERED_LIST_REGEX.matchEntire(trimmed)
+                val parsed = when {
+                    trimmed.startsWith("#### ") ->
+                        ParsedProseLine.Heading(4, buildInlineAnnotated(trimmed.removePrefix("#### "), codeBg, codeFg, linkColor, uriHandler))
+                    trimmed.startsWith("### ") ->
+                        ParsedProseLine.Heading(3, buildInlineAnnotated(trimmed.removePrefix("### "), codeBg, codeFg, linkColor, uriHandler))
+                    trimmed.startsWith("## ") ->
+                        ParsedProseLine.Heading(2, buildInlineAnnotated(trimmed.removePrefix("## "), codeBg, codeFg, linkColor, uriHandler))
+                    trimmed.startsWith("# ") ->
+                        ParsedProseLine.Heading(1, buildInlineAnnotated(trimmed.removePrefix("# "), codeBg, codeFg, linkColor, uriHandler))
+                    trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") ->
+                        ParsedProseLine.Checklist(true, nestedPaddingDp, buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler))
+                    trimmed.startsWith("- [ ] ") ->
+                        ParsedProseLine.Checklist(false, nestedPaddingDp, buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler))
+                    trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ") ->
+                        ParsedProseLine.Bullet(if (indentSpaces >= 2) "◦" else "•", nestedPaddingDp, buildInlineAnnotated(trimmed.drop(2), codeBg, codeFg, linkColor, uriHandler))
+                    numberedMatch != null ->
+                        ParsedProseLine.Numbered(numberedMatch.groupValues[1], nestedPaddingDp, buildInlineAnnotated(numberedMatch.groupValues[2], codeBg, codeFg, linkColor, uriHandler))
+                    else ->
+                        ParsedProseLine.Paragraph(buildInlineAnnotated(rawLine, codeBg, codeFg, linkColor, uriHandler))
+                }
+                if (lineCache.size >= 400) {
+                    lineCache.clear()
+                }
+                lineCache[rawLine] = parsed
+                add(parsed)
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        lines.forEach { rawLine ->
-            val indentSpaces = rawLine.takeWhile { it == ' ' || it == '\t' }
-                .sumOf { if (it == '\t') 4 else 1 }
-            val nestedPadding = (4 + (indentSpaces / 2).coerceAtMost(4) * 14).dp
-            val trimmed = rawLine.trimStart()
-            val numberedMatch = numberedListRegex.matchEntire(trimmed)
-            when {
-                trimmed.isBlank() -> Unit
-                trimmed.startsWith("#### ") -> {
-                    Text(
-                        text = buildInlineAnnotated(trimmed.removePrefix("#### "), codeBg, codeFg, linkColor, uriHandler),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
+        parsedLines.forEach { line ->
+            when (line) {
+                is ParsedProseLine.Heading -> {
+                    val style = when (line.level) {
+                        4 -> MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        3 -> MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        2 -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        else -> MaterialTheme.typography.titleLarge
+                    }
+                    val color = if (line.level == 4) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    Text(text = line.content, style = style, color = color)
                 }
-                trimmed.startsWith("### ") -> {
-                    Text(
-                        text = buildInlineAnnotated(trimmed.removePrefix("### "), codeBg, codeFg, linkColor, uriHandler),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                trimmed.startsWith("## ") -> {
-                    Text(
-                        text = buildInlineAnnotated(trimmed.removePrefix("## "), codeBg, codeFg, linkColor, uriHandler),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                trimmed.startsWith("# ") -> {
-                    Text(
-                        text = buildInlineAnnotated(trimmed.removePrefix("# "), codeBg, codeFg, linkColor, uriHandler),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") -> {
+                is ParsedProseLine.Checklist -> {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top,
-                        modifier = Modifier.padding(start = nestedPadding)
+                        modifier = Modifier.padding(start = line.nestedPaddingDp.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CheckBox,
-                            contentDescription = "Выполнено",
-                            tint = MaterialTheme.colorScheme.tertiary,
+                            imageVector = if (line.checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                            contentDescription = if (line.checked) "Выполнено" else "Не выполнено",
+                            tint = if (line.checked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .padding(top = 3.dp)
                                 .size(18.dp)
                         )
                         Text(
-                            text = buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler),
+                            text = line.content,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
-                trimmed.startsWith("- [ ] ") -> {
+                is ParsedProseLine.Bullet -> {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                        modifier = Modifier.padding(start = nestedPadding)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CheckBoxOutlineBlank,
-                            contentDescription = "Не выполнено",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .padding(top = 3.dp)
-                                .size(18.dp)
-                        )
-                        Text(
-                            text = buildInlineAnnotated(trimmed.drop(6), codeBg, codeFg, linkColor, uriHandler),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ") -> {
-                    val bulletGlyph = if (indentSpaces >= 2) "◦" else "•"
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(start = nestedPadding)
+                        modifier = Modifier.padding(start = line.nestedPaddingDp.dp)
                     ) {
                         Text(
-                            text = bulletGlyph,
+                            text = line.glyph,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = buildInlineAnnotated(trimmed.drop(2), codeBg, codeFg, linkColor, uriHandler),
+                            text = line.content,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
-                numberedMatch != null -> {
+                is ParsedProseLine.Numbered -> {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(start = nestedPadding)
+                        modifier = Modifier.padding(start = line.nestedPaddingDp.dp)
                     ) {
                         Text(
-                            text = numberedMatch.groupValues[1],
+                            text = line.marker,
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = buildInlineAnnotated(numberedMatch.groupValues[2], codeBg, codeFg, linkColor, uriHandler),
+                            text = line.content,
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
-                else -> {
+                is ParsedProseLine.Paragraph -> {
                     Text(
-                        text = buildInlineAnnotated(rawLine, codeBg, codeFg, linkColor, uriHandler),
+                        text = line.content,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -893,18 +937,12 @@ private fun highlightCode(
                                 append(word)
                             }
                         }
-                        else -> {
-                            withStyle(SpanStyle(color = palette.base)) {
-                                append(word)
-                            }
-                        }
+                        else -> append(word)
                     }
                     i = end
                 }
                 else -> {
-                    withStyle(SpanStyle(color = palette.base)) {
-                        append(ch)
-                    }
+                    append(ch)
                     i++
                 }
             }

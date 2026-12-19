@@ -125,13 +125,13 @@ object StudioMotion {
 
     /** Playful elastic spring for tactile button squish & scale. */
     fun <T> jellySpring() = spring<T>(
-        dampingRatio = 0.62f,
-        stiffness = 500f
+        dampingRatio = 0.78f,
+        stiffness = 520f
     )
 
     fun <T> pixelPlayWaveSpring() = spring<T>(
-        dampingRatio = 0.70f,
-        stiffness = 480f
+        dampingRatio = 0.82f,
+        stiffness = 520f
     )
 
     fun <T> gentleSpatialSpring() = spring<T>(
@@ -242,8 +242,8 @@ internal fun computeNeighborWaveTargets(
     val absDelta = abs(delta)
     return when (absDelta) {
         0 -> 1.07f to 0f
-        1 -> 1f to (delta * 6.5f)
-        2 -> 1f to ((if (delta > 0) 1f else -1f) * 2.5f)
+        1 -> 1f to (delta * 3.5f)
+        2 -> 1f to ((if (delta > 0) 1f else -1f) * 1.2f)
         else -> 1f to 0f
     }
 }
@@ -252,7 +252,7 @@ fun Modifier.neighborBounce(
     state: NeighborBounceState,
     index: Int,
     enabled: Boolean = true,
-    pressedScale: Float = 1.12f
+    pressedScale: Float = 1.06f
 ): Modifier = composed {
     var isHolding by remember { mutableStateOf(false) }
     val density = LocalDensity.current.density
@@ -306,7 +306,7 @@ fun Modifier.neighborBounce(
  */
 fun Modifier.expressivePress(
     enabled: Boolean = true,
-    pressedScale: Float = 0.94f
+    pressedScale: Float = 0.96f
 ): Modifier = composed {
     var isPressed by remember { mutableStateOf(false) }
     val scaleAnim = animateFloatAsState(
@@ -741,144 +741,25 @@ fun StudioKineticShapesBackdrop(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val baseAlpha = (if (isDark) 0.08f else 0.12f) * intensity.coerceIn(0.2f, 1.2f)
 
-    val infinite = rememberInfiniteTransition(label = "kineticShapesBackdrop")
-    val slowSpin by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 48_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "kineticSlowSpin"
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                val r1 = size.minDimension * 0.28f
+                drawCircle(
+                    color = primary.copy(alpha = baseAlpha),
+                    radius = r1,
+                    center = Offset(size.width * 0.92f, size.height * 0.08f)
+                )
+                drawCircle(
+                    color = tertiary.copy(alpha = baseAlpha * 0.85f),
+                    radius = size.minDimension * 0.24f,
+                    center = Offset(size.width * 0.08f, size.height * 0.88f)
+                )
+            }
     )
-    val reverseSpin by infinite.animateFloat(
-        initialValue = 360f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 38_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "kineticReverseSpin"
-    )
-    val orbitPhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI.toFloat()),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 16_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "kineticOrbitPhase"
-    )
-    val breathe by infinite.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5_400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "kineticBreathe"
-    )
-
-    val density = LocalDensity.current.density
-    val baseAlpha = (if (isDark) 0.11f else 0.18f) * intensity.coerceIn(0.2f, 1.3f)
-    val neutralTone = if (isDark) Color(0xFF14171F) else MaterialTheme.colorScheme.surfaceContainerHigh
-
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        val hPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-
-        // 1. Top-right slowly spinning ScallopFlower
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(200.dp)
-                .graphicsLayer {
-                    translationX = wPx * 0.18f + cos(orbitPhase) * 12f * density
-                    translationY = -hPx * 0.04f + sin(orbitPhase) * 10f * density
-                    rotationZ = slowSpin
-                    scaleX = breathe
-                    scaleY = breathe
-                }
-                .clip(ExpressiveShapes.ScallopFlower)
-                .background(primary.copy(alpha = baseAlpha * 0.85f))
-        )
-
-        // 2. Top-left drifting Clover
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .size(132.dp)
-                .graphicsLayer {
-                    translationX = -wPx * 0.12f + sin(orbitPhase) * 14f * density
-                    translationY = hPx * 0.07f + cos(orbitPhase) * 12f * density
-                    rotationZ = reverseSpin
-                }
-                .clip(ExpressiveShapes.Clover)
-                .background(tertiary.copy(alpha = baseAlpha * 0.9f))
-        )
-
-        // 3. Center-left edge-anchored Pinwheel
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(96.dp)
-                .graphicsLayer {
-                    translationX = -wPx * 0.16f + cos(orbitPhase * 1.2f) * 10f * density
-                    translationY = -hPx * 0.08f + sin(orbitPhase * 0.9f) * 12f * density
-                    rotationZ = slowSpin * 1.4f
-                }
-                .clip(ExpressiveShapes.Pinwheel)
-                .background(secondary.copy(alpha = baseAlpha * 0.65f))
-        )
-
-        // 4. Mid-right edge-anchored GemDiamond
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .size(88.dp)
-                .graphicsLayer {
-                    translationX = wPx * 0.15f + sin(orbitPhase * 1.1f) * 10f * density
-                    translationY = hPx * 0.12f - cos(orbitPhase) * 12f * density
-                    rotationZ = reverseSpin * 1.2f
-                    scaleX = 2.02f - breathe
-                    scaleY = 2.02f - breathe
-                }
-                .clip(ExpressiveShapes.GemDiamond)
-                .background(neutralTone.copy(alpha = if (isDark) 0.45f * intensity else 0.62f * intensity))
-        )
-
-        // 5. Bottom-left SunnyBurst
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .size(172.dp)
-                .graphicsLayer {
-                    translationX = -wPx * 0.16f + cos(orbitPhase * 0.8f) * 12f * density
-                    translationY = hPx * 0.06f + sin(orbitPhase) * 10f * density
-                    rotationZ = reverseSpin * 0.8f
-                }
-                .clip(ExpressiveShapes.SunnyBurst)
-                .background(tertiary.copy(alpha = baseAlpha * 0.75f))
-        )
-
-        // 6. Bottom-right Cookie7
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(148.dp)
-                .graphicsLayer {
-                    translationX = wPx * 0.14f - sin(orbitPhase) * 12f * density
-                    translationY = hPx * 0.04f - cos(orbitPhase * 1.1f) * 12f * density
-                    rotationZ = slowSpin * 0.9f
-                    scaleX = breathe
-                    scaleY = breathe
-                }
-                .clip(ExpressiveShapes.Cookie7)
-                .background(primary.copy(alpha = baseAlpha * 0.75f))
-        )
-    }
 }
 
 enum class FrostedSurfaceStyle(
@@ -1017,7 +898,7 @@ fun ExpressiveLivingShapeBadge(
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
     border: BorderStroke? = null,
-    animateRotation: Boolean = true,
+    animateRotation: Boolean = false,
     continuousSpin: Boolean = false,
     rotationDegreesAmplitude: Float = 8f,
     content: @Composable BoxScope.() -> Unit
@@ -1123,36 +1004,25 @@ fun rememberGeminiAuroraBrush(
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val secondary = MaterialTheme.colorScheme.secondary
-    if (!active) {
-        return Brush.linearGradient(
-            colors = listOf(
-                primary.copy(alpha = 0.28f),
-                tertiary.copy(alpha = 0.22f)
+    return remember(active, alpha, primary, tertiary, secondary) {
+        if (!active) {
+            Brush.linearGradient(
+                colors = listOf(
+                    primary.copy(alpha = alpha.coerceAtMost(0.32f)),
+                    tertiary.copy(alpha = (alpha * 0.8f).coerceAtMost(0.26f))
+                )
             )
-        )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    primary.copy(alpha = alpha),
+                    tertiary.copy(alpha = alpha),
+                    secondary.copy(alpha = alpha),
+                    primary.copy(alpha = alpha)
+                )
+            )
+        }
     }
-    val transition = rememberInfiniteTransition(label = "geminiAurora")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "auroraPhase"
-    )
-    val startX = -150f + phase * 500f
-    val endX = 350f + phase * 600f
-    return Brush.linearGradient(
-        colors = listOf(
-            primary.copy(alpha = alpha),
-            tertiary.copy(alpha = alpha),
-            secondary.copy(alpha = alpha),
-            primary.copy(alpha = alpha)
-        ),
-        start = Offset(startX, 0f),
-        end = Offset(endX, 320f)
-    )
 }
 
 @Composable

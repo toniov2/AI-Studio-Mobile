@@ -18,12 +18,15 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class StudioCloudRepository(
     private val db: FirebaseFirestore,
@@ -64,6 +67,7 @@ class StudioCloudRepository(
                     }
                     throw (firestoreError ?: error)
                 }
+                .flowOn(Dispatchers.Default)
         )
     }
 
@@ -93,6 +97,7 @@ class StudioCloudRepository(
                     }
                     throw (firestoreError ?: error)
                 }
+                .flowOn(Dispatchers.Default)
         )
     }
 
@@ -109,10 +114,12 @@ class StudioCloudRepository(
                 .orderBy("createdAt", Query.Direction.ASCENDING)
                 .get()
                 .await()
-            val list = snapshot.toObjects(
-                ChatMessage::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            )
+            val list = withContext(Dispatchers.Default) {
+                snapshot.toObjects(
+                    ChatMessage::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
             Result.success(list)
         } catch (e: CancellationException) {
             throw e
@@ -146,6 +153,7 @@ class StudioCloudRepository(
                     }
                     throw (firestoreError ?: error)
                 }
+                .flowOn(Dispatchers.Default)
         )
     }
 

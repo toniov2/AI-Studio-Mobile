@@ -1,5 +1,6 @@
 package com.example.media
 
+import android.content.ComponentCallbacks2
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.util.LruCache
 import androidx.core.content.FileProvider
 import com.example.model.AttachmentKind
 import com.example.model.AttachmentMeta
+import com.example.perf.DevicePerformanceProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -28,10 +30,29 @@ data class CachedGalleryItem(
 object LocalMediaCache {
     private const val MEDIA_DIR = "studio_media"
     private const val BINARY_DIR = "studio_attachments"
-    private const val THUMB_CACHE_BYTES = 16 * 1024 * 1024 // 16 MiB bounded thumbnail cache
+    private const val DEFAULT_THUMB_CACHE_BYTES = 4 * 1024 * 1024
 
-    private val thumbnailCache = object : LruCache<String, Bitmap>(THUMB_CACHE_BYTES) {
+    private val thumbnailCache = object : LruCache<String, Bitmap>(DEFAULT_THUMB_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
+    }
+
+    fun configureForDevice(context: Context) {
+        DevicePerformanceProfile.init(context)
+        thumbnailCache.resize(DevicePerformanceProfile.thumbnailCacheBytes)
+    }
+
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
+                thumbnailCache.evictAll()
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                thumbnailCache.trimToSize((thumbnailCache.maxSize() / 2).coerceAtLeast(512 * 1024))
+            }
+        }
     }
 
     private fun mediaDir(context: Context): File {
@@ -65,36 +86,60 @@ object LocalMediaCache {
         return inSampleSize.coerceAtLeast(1)
     }
 
-    fun decodeSampledBitmapFromBytes(bytes: ByteArray, maxDimension: Int = 1600): Bitmap? {
+    fun decodeSampledBitmapFromBytes(
+        bytes: ByteArray,
+        maxDimension: Int = DevicePerformanceProfile.fullscreenImageMaxDimensionPx,
+        preferRgb565: Boolean = DevicePerformanceProfile.preferRgb565
+    ): Bitmap? {
         if (bytes.isEmpty()) return null
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val baseSample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        val preferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        for (attempt in 0..1) {
+            val sample = baseSample * (1 shl attempt)
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = preferredConfig
+                    inDither = preferRgb565
+                }
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            } catch (_: OutOfMemoryError) {
+                thumbnailCache.evictAll()
+            } catch (_: Throwable) {
+                return null
             }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        } catch (_: Throwable) {
-            null
         }
+        return null
     }
 
-    fun decodeSampledBitmapFromFile(file: File, maxDimension: Int = 1600): Bitmap? {
+    fun decodeSampledBitmapFromFile(
+        file: File,
+        maxDimension: Int = DevicePerformanceProfile.fullscreenImageMaxDimensionPx,
+        preferRgb565: Boolean = DevicePerformanceProfile.preferRgb565
+    ): Bitmap? {
         if (!file.exists() || file.length() <= 0L) return null
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val baseSample = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        val preferredConfig = if (preferRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        for (attempt in 0..1) {
+            val sample = baseSample * (1 shl attempt)
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = preferredConfig
+                    inDither = preferRgb565
+                }
+                return BitmapFactory.decodeFile(file.absolutePath, opts)
+            } catch (_: OutOfMemoryError) {
+                thumbnailCache.evictAll()
+            } catch (_: Throwable) {
+                return null
             }
-            BitmapFactory.decodeFile(file.absolutePath, opts)
-        } catch (_: Throwable) {
-            null
         }
+        return null
     }
 
     fun resolveCachedImageFile(context: Context, meta: AttachmentMeta): File? {
@@ -190,20 +235,36 @@ object LocalMediaCache {
         runCatching { file.delete() }.getOrDefault(false)
     }
 
-    suspend fun loadThumbnailFromFile(file: File, maxDimension: Int = 512): Bitmap? {
-        val key = "${file.absolutePath}:$maxDimension:${file.lastModified()}"
+    suspend fun loadThumbnailFromFile(
+        file: File,
+        maxDimension: Int = DevicePerformanceProfile.thumbnailMaxDimensionPx
+    ): Bitmap? {
+        val adaptiveMax = minOf(maxDimension, DevicePerformanceProfile.thumbnailMaxDimensionPx)
+        val key = "${file.absolutePath}:$adaptiveMax:${file.lastModified()}"
         thumbnailCache.get(key)?.let { cached ->
             if (!cached.isRecycled) return cached
         }
         return withContext(Dispatchers.IO) {
-            decodeSampledBitmapFromFile(file, maxDimension)?.also { bmp ->
+            decodeSampledBitmapFromFile(
+                file = file,
+                maxDimension = adaptiveMax,
+                preferRgb565 = DevicePerformanceProfile.preferRgb565
+            )?.also { bmp ->
                 thumbnailCache.put(key, bmp)
             }
         }
     }
 
-    suspend fun loadBitmapFromFile(file: File, maxDimension: Int = 1600): Bitmap? = withContext(Dispatchers.IO) {
-        decodeSampledBitmapFromFile(file, maxDimension)
+    suspend fun loadBitmapFromFile(
+        file: File,
+        maxDimension: Int = DevicePerformanceProfile.fullscreenImageMaxDimensionPx
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val adaptiveMax = minOf(maxDimension, DevicePerformanceProfile.fullscreenImageMaxDimensionPx)
+        decodeSampledBitmapFromFile(
+            file = file,
+            maxDimension = adaptiveMax,
+            preferRgb565 = DevicePerformanceProfile.preferRgb565
+        )
     }
 
     suspend fun saveToGallery(context: Context, sourceFile: File, displayName: String): Result<Uri> =

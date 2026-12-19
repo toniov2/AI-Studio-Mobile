@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -19,9 +20,11 @@ import com.example.model.SavedGoogleAccount
 import com.example.model.StudioUsageStats
 import com.example.model.TokenUsageSummary
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,6 +37,7 @@ private val Context.studioPrefsDataStore: DataStore<Preferences> by preferencesD
     name = "ai_studio_preferences"
 )
 
+@Immutable
 data class StudioUserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColorsEnabled: Boolean = true,
@@ -72,11 +76,13 @@ class ThemePreferencesRepository(private val context: Context) {
         .catch { emit(emptyPreferences()) }
         .map { prefs -> ThemeMode.fromName(prefs[themeModeKey]) }
         .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val dynamicColorsEnabled: Flow<Boolean> = context.studioPrefsDataStore.data
         .catch { emit(emptyPreferences()) }
         .map { prefs -> prefs[dynamicColorsKey] ?: true }
         .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val userPreferences: Flow<StudioUserPreferences> = context.studioPrefsDataStore.data
         .catch { emit(emptyPreferences()) }
@@ -99,6 +105,7 @@ class ThemePreferencesRepository(private val context: Context) {
             )
         }
         .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val usageStats: Flow<StudioUsageStats> = context.studioPrefsDataStore.data
         .catch { emit(emptyPreferences()) }
@@ -117,6 +124,7 @@ class ThemePreferencesRepository(private val context: Context) {
             }
         }
         .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     suspend fun setThemeMode(mode: ThemeMode) {
         runCatching {

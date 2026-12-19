@@ -43,14 +43,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -59,6 +65,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -72,14 +79,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,6 +113,7 @@ import com.example.model.ChatMessage
 import com.example.model.StudioModelOption
 import com.example.model.StudioRunMode
 import com.example.ui.theme.ExpressiveMorphButton
+import com.example.ui.theme.ExpressiveMorphTonalButton
 import com.example.ui.theme.GeminiCyan
 import com.example.ui.theme.GeminiEmerald
 import com.example.ui.theme.GeminiPulseDot
@@ -107,7 +121,6 @@ import com.example.ui.theme.GeminiSapphire
 import com.example.ui.theme.StudioCodeTextStyle
 import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.expressivePress
-import com.example.ui.theme.neighborBounce
 import com.example.ui.theme.rememberGeminiAuroraBrush
 import kotlinx.coroutines.delay
 
@@ -116,6 +129,7 @@ import kotlinx.coroutines.delay
  */
 val LocalCodePreviewHandler = compositionLocalOf<((language: String, code: String) -> Unit)?> { null }
 
+@Immutable
 data class PreviewArtifact(
     val title: String,
     val htmlDocument: String,
@@ -123,6 +137,7 @@ data class PreviewArtifact(
     val language: String
 )
 
+@Immutable
 data class GeneratedProjectFile(
     val path: String,
     val language: String,
@@ -154,8 +169,11 @@ object PreviewArtifactExtractor {
     }
 
     fun extractProjectFiles(messages: List<ChatMessage>): List<GeneratedProjectFile> {
+        var scannedModelMessages = 0
         for (msg in messages.asReversed()) {
             if (msg.role != "model" || msg.text.isBlank()) continue
+            if (++scannedModelMessages > 5) break
+            if (!msg.text.contains("```")) continue
             val blocks = parseMarkdownBlocks(msg.text)
             val codeBlocks = blocks.filterIsInstance<MarkdownBlock.Code>()
             if (codeBlocks.isEmpty()) continue
@@ -245,8 +263,11 @@ object PreviewArtifactExtractor {
     }
 
     fun extractLatestFromMessages(messages: List<ChatMessage>): PreviewArtifact? {
+        var scannedModelMessages = 0
         for (msg in messages.asReversed()) {
             if (msg.role != "model" || msg.text.isBlank()) continue
+            if (++scannedModelMessages > 5) break
+            if (!msg.text.contains("```")) continue
             val blocks = parseMarkdownBlocks(msg.text).filterIsInstance<MarkdownBlock.Code>()
             if (blocks.isEmpty()) continue
 
@@ -462,15 +483,42 @@ fun StudioProjectPreviewSheet(
     fewShotCount: Int,
     explicitArtifact: PreviewArtifact?,
     onGenerateHtmlDemo: () -> Unit,
+    onRequestAutoFix: (String) -> Unit = {},
     onCopyMessage: (String) -> Unit,
     onDismiss: () -> Unit,
     blurEnabled: Boolean = true
 ) {
     val strings = com.example.ui.i18n.LocalStudioStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val extractedArtifact = remember(messages) { PreviewArtifactExtractor.extractLatestFromMessages(messages) }
-    val projectFiles = remember(messages) { PreviewArtifactExtractor.extractProjectFiles(messages) }
+    val extractedArtifact by produceState<PreviewArtifact?>(initialValue = null, key1 = messages) {
+        value = withContext(Dispatchers.Default) {
+            PreviewArtifactExtractor.extractLatestFromMessages(messages)
+        }
+    }
+    val projectFiles by produceState<List<GeneratedProjectFile>>(initialValue = emptyList(), key1 = messages) {
+        value = withContext(Dispatchers.Default) {
+            PreviewArtifactExtractor.extractProjectFiles(messages)
+        }
+    }
     val activeArtifact = explicitArtifact ?: extractedArtifact
+    val verificationReport by produceState<ProjectVerificationReport?>(
+        initialValue = null,
+        key1 = projectFiles,
+        key2 = workspaceConfig.appPlatform,
+        key3 = activeArtifact != null
+    ) {
+        value = withContext(Dispatchers.Default) {
+            ProjectBuildVerifier.verify(
+                files = projectFiles,
+                appPlatform = if (workspaceConfig.runMode == StudioRunMode.APP_BUILDER) {
+                    workspaceConfig.appPlatform
+                } else {
+                    null
+                },
+                hasWebPreview = activeArtifact != null
+            )
+        }
+    }
 
     var activeTab by remember(explicitArtifact, extractedArtifact, projectFiles) {
         mutableStateOf(
@@ -486,9 +534,9 @@ fun StudioProjectPreviewSheet(
     var reloadNonce by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val sheetScope = rememberCoroutineScope()
+    var isExportingTermux by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
-    val headerBounce = com.example.ui.theme.rememberNeighborBounceState()
-    val tabBounce = com.example.ui.theme.rememberNeighborBounceState()
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -570,7 +618,6 @@ fun StudioProjectPreviewSheet(
                         },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .neighborBounce(headerBounce, 0)
                             .testTag("preview_viewport_toggle")
                     ) {
                         Icon(
@@ -592,7 +639,6 @@ fun StudioProjectPreviewSheet(
                             onClick = { reloadNonce++ },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .neighborBounce(headerBounce, 1)
                                 .testTag("preview_reload_button")
                         ) {
                             Icon(
@@ -605,7 +651,6 @@ fun StudioProjectPreviewSheet(
                         onClick = onDismiss,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .neighborBounce(headerBounce, if (activeTab == StudioPreviewTab.LIVE_WEB && activeArtifact != null) 2 else 1)
                             .testTag("preview_close_button")
                     ) {
                         Icon(
@@ -675,7 +720,6 @@ fun StudioProjectPreviewSheet(
                             ),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .neighborBounce(tabBounce, idx)
                                 .clip(CircleShape)
                                 .clickable { activeTab = tab }
                                 .testTag("preview_tab_${tab.name.lowercase()}")
@@ -818,10 +862,16 @@ fun StudioProjectPreviewSheet(
                                         messages = messages,
                                         fewShotCount = fewShotCount,
                                         hasWebArtifact = activeArtifact != null,
-                                        projectFilesCount = projectFiles.size,
+                                        projectFiles = projectFiles,
+                                        verificationReport = verificationReport,
                                         blurEnabled = blurEnabled,
+                                        onNotify = onCopyMessage,
                                         onOpenFiles = { activeTab = StudioPreviewTab.FILES },
                                         onOpenWebArtifact = { activeTab = StudioPreviewTab.LIVE_WEB },
+                                        onRequestAutoFix = { fixPrompt ->
+                                            onDismiss()
+                                            onRequestAutoFix(fixPrompt)
+                                        },
                                         onGenerateHtmlDemo = {
                                             onDismiss()
                                             onGenerateHtmlDemo()
@@ -970,6 +1020,58 @@ fun StudioProjectPreviewSheet(
                                                             )
                                                         }
                                                     }
+                                                    if (verificationReport?.isAndroidProject == true) {
+                                                        Surface(
+                                                            onClick = {
+                                                                if (isExportingTermux) return@Surface
+                                                                isExportingTermux = true
+                                                                sheetScope.launch {
+                                                                    val outcome = TermuxGradleBridge.launchGradleBuildInTermux(
+                                                                        context = context,
+                                                                        projectTitle = projectTitle,
+                                                                        files = projectFiles
+                                                                    )
+                                                                    isExportingTermux = false
+                                                                    when (outcome) {
+                                                                        is TermuxGradleBridge.LaunchOutcome.Launched ->
+                                                                            onCopyMessage("Сборка Gradle запущена в Termux (${outcome.export.downloadsRelativeRoot})")
+                                                                        is TermuxGradleBridge.LaunchOutcome.TermuxNotInstalled ->
+                                                                            onCopyMessage("Файлы в ${outcome.export.downloadsRelativeRoot}. Установите Termux")
+                                                                        is TermuxGradleBridge.LaunchOutcome.PermissionOrExternalAppsBlocked ->
+                                                                            onCopyMessage("Файлы в ${outcome.export.downloadsRelativeRoot}. Команда скопирована")
+                                                                        is TermuxGradleBridge.LaunchOutcome.ExportFailed ->
+                                                                            onCopyMessage(outcome.message)
+                                                                    }
+                                                                }
+                                                            },
+                                                            shape = CircleShape,
+                                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                                            modifier = Modifier
+                                                                .minimumInteractiveComponentSize()
+                                                                .expressivePress()
+                                                                .testTag("files_tab_termux_apk_button")
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Outlined.Terminal,
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                                Text(
+                                                                    text = if (isExportingTermux) "Termux..." else "Termux APK",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                    maxLines = 1,
+                                                                    softWrap = false
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
 
@@ -1086,12 +1188,16 @@ private fun ProjectShowcasePreviewPane(
     messages: List<ChatMessage>,
     fewShotCount: Int,
     hasWebArtifact: Boolean,
-    projectFilesCount: Int,
+    projectFiles: List<GeneratedProjectFile>,
+    verificationReport: ProjectVerificationReport?,
     blurEnabled: Boolean,
+    onNotify: (String) -> Unit,
     onOpenFiles: () -> Unit,
     onOpenWebArtifact: () -> Unit,
+    onRequestAutoFix: (String) -> Unit,
     onGenerateHtmlDemo: () -> Unit
 ) {
+    val projectFilesCount = projectFiles.size
     val strings = com.example.ui.i18n.LocalStudioStrings.current
     val lastModelReply = messages.lastOrNull { it.role == "model" }
     val userTurns = messages.count { it.role == "user" }
@@ -1201,6 +1307,17 @@ private fun ProjectShowcasePreviewPane(
             if (workspaceConfig.enableFunctionCalling) {
                 PreviewToolPill(Icons.Outlined.Functions, strings.toolFunctionsLabel)
             }
+        }
+
+        if (verificationReport != null && verificationReport.checkedFilesCount > 0) {
+            ProjectBuildCheckCard(
+                report = verificationReport,
+                projectTitle = projectTitle,
+                projectFiles = projectFiles,
+                blurEnabled = blurEnabled,
+                onNotify = onNotify,
+                onRequestAutoFix = onRequestAutoFix
+            )
         }
 
         if (workspaceConfig.systemInstruction.isNotBlank()) {
@@ -1322,6 +1439,344 @@ private fun ProjectShowcasePreviewPane(
 }
 
 @Composable
+private fun ProjectBuildCheckCard(
+    report: ProjectVerificationReport,
+    projectTitle: String,
+    projectFiles: List<GeneratedProjectFile>,
+    blurEnabled: Boolean,
+    onNotify: (String) -> Unit,
+    onRequestAutoFix: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var expanded by remember(report) { mutableStateOf(report.errorCount > 0) }
+    var isBuildingInTermux by remember { mutableStateOf(false) }
+    var termuxStatusText by remember { mutableStateOf<String?>(null) }
+    var showTermuxSetup by remember { mutableStateOf(false) }
+    val statusColor = when {
+        report.errorCount > 0 -> MaterialTheme.colorScheme.error
+        report.warningCount > 0 -> Color(0xFFF59E0B)
+        else -> GeminiEmerald
+    }
+    val statusLabel = when {
+        report.errorCount > 0 -> "Ошибок: ${report.errorCount} · Предупр.: ${report.warningCount}"
+        report.warningCount > 0 -> "Предупреждений: ${report.warningCount}"
+        else -> "Проверка пройдена (${report.checkedFilesCount} файл.)"
+    }
+
+    com.example.ui.theme.ExpressiveFrostedSectionCard(
+        blurEnabled = blurEnabled,
+        style = com.example.ui.theme.FrostedSurfaceStyle.GLASS_CARD,
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = report.issues.isNotEmpty()) { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = statusColor.copy(alpha = 0.16f),
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = when {
+                                report.errorCount > 0 -> Icons.Outlined.ErrorOutline
+                                report.warningCount > 0 -> Icons.Outlined.WarningAmber
+                                else -> Icons.Outlined.CheckCircle
+                            },
+                            contentDescription = null,
+                            tint = statusColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Проверка проекта",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (report.issues.isNotEmpty()) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // 4-step workflow checklist: План -> Код -> Проверка -> Превью
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                report.steps.forEach { step ->
+                    val stepColor = when (step.state) {
+                        BuildStepState.DONE -> GeminiEmerald
+                        BuildStepState.ISSUE -> statusColor
+                        BuildStepState.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = stepColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, stepColor.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = when (step.state) {
+                                    BuildStepState.DONE -> Icons.Outlined.Check
+                                    BuildStepState.ISSUE -> Icons.Outlined.WarningAmber
+                                    BuildStepState.PENDING -> Icons.Outlined.Info
+                                },
+                                contentDescription = null,
+                                tint = stepColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = step.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = stepColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (report.isAndroidProject && projectFiles.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Экспорт Gradle-проекта в Downloads и сборка app-debug.apk через Termux + Gradle.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ExpressiveMorphTonalButton(
+                        onClick = {
+                            if (isBuildingInTermux) return@ExpressiveMorphTonalButton
+                            isBuildingInTermux = true
+                            scope.launch {
+                                val outcome = TermuxGradleBridge.launchGradleBuildInTermux(
+                                    context = context,
+                                    projectTitle = projectTitle,
+                                    files = projectFiles
+                                )
+                                isBuildingInTermux = false
+                                when (outcome) {
+                                    is TermuxGradleBridge.LaunchOutcome.Launched -> {
+                                        termuxStatusText =
+                                            "Проект (${outcome.export.exportedFileCount} файл.) сохранен в ${outcome.export.downloadsRelativeRoot} и запущен в Termux."
+                                        onNotify("Сборка Gradle запущена в Termux")
+                                    }
+                                    is TermuxGradleBridge.LaunchOutcome.TermuxNotInstalled -> {
+                                        showTermuxSetup = true
+                                        termuxStatusText =
+                                            "Файлы сохранены в ${outcome.export.downloadsRelativeRoot}. Установите Termux (F-Droid / GitHub) и выполните команду подготовки."
+                                        onNotify("Termux не найден; файлы сохранены в Downloads")
+                                    }
+                                    is TermuxGradleBridge.LaunchOutcome.PermissionOrExternalAppsBlocked -> {
+                                        showTermuxSetup = true
+                                        termuxStatusText =
+                                            "Файлы в ${outcome.export.downloadsRelativeRoot}. Команда сборки скопирована в буфер — вставьте в Termux (${outcome.reason})."
+                                        onNotify("Команда сборки скопирована для Termux")
+                                    }
+                                    is TermuxGradleBridge.LaunchOutcome.ExportFailed -> {
+                                        termuxStatusText = outcome.message
+                                        onNotify(outcome.message)
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isBuildingInTermux,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("preview_termux_gradle_build_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Terminal,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isBuildingInTermux) "Экспорт Gradle..." else "Собрать APK в Termux",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable { showTermuxSetup = !showTermuxSetup }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showTermuxSetup) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Подготовка Termux (openjdk-17 + gradle)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (!termuxStatusText.isNullOrBlank()) {
+                        Text(
+                            text = termuxStatusText.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (showTermuxSetup) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Выполните один раз в Termux (также потребуется Android SDK в ~/android-sdk):",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = TermuxGradleBridge.SETUP_COMMAND,
+                                    style = StudioCodeTextStyle,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(TermuxGradleBridge.SETUP_COMMAND))
+                                        onNotify("Команда настройки Termux скопирована")
+                                    },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("copy_termux_setup_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ContentCopy,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Копировать настройку",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (expanded && report.issues.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    report.issues.take(10).forEach { issue ->
+                        val c = when (issue.severity) {
+                            BuildIssueSeverity.ERROR -> MaterialTheme.colorScheme.error
+                            BuildIssueSeverity.WARNING -> Color(0xFFF59E0B)
+                            BuildIssueSeverity.INFO -> MaterialTheme.colorScheme.primary
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = issue.filePath,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = issue.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (report.hasFixableIssues) {
+                ExpressiveMorphButton(
+                    onClick = {
+                        onRequestAutoFix(ProjectBuildVerifier.buildAutoFixPrompt(report, projectTitle))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("preview_autofix_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Build,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Исправить ошибки через AI",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PreviewMetricPill(text: String, dotColor: Color) {
     Surface(
         shape = CircleShape,
@@ -1393,6 +1848,8 @@ private fun SandboxedHtmlPreview(
                 runCatching {
                     view.stopLoading()
                     view.webChromeClient = null
+                    view.webViewClient = WebViewClient()
+                    view.clearCache(false)
                     view.clearHistory()
                     view.loadUrl("about:blank")
                     view.removeAllViews()
