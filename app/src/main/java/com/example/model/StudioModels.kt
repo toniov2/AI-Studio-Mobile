@@ -245,14 +245,18 @@ object PromptVariableUtils {
     private val VAR_REGEX = Regex("\\{\\{\\s*([a-zA-Z0-9_а-яА-ЯёЁ-]+)\\s*\\}\\}")
 
     fun extractVariables(vararg texts: String): List<String> {
-        val found = linkedSetOf<String>()
+        var found: LinkedHashSet<String>? = null
         for (txt in texts) {
+            if (!txt.contains("{{")) continue
             VAR_REGEX.findAll(txt).forEach { match ->
                 val name = match.groupValues[1].trim()
-                if (name.isNotEmpty()) found.add(name)
+                if (name.isNotEmpty()) {
+                    val set = found ?: linkedSetOf<String>().also { found = it }
+                    set.add(name)
+                }
             }
         }
-        return found.toList()
+        return found?.toList() ?: emptyList()
     }
 
     fun substituteVariables(text: String, values: Map<String, String>): String {

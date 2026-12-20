@@ -694,40 +694,89 @@ class StudioLogicUnitTest {
         val legacyTier = com.example.perf.DevicePerformanceProfile.resolveTier(
             maxHeapBytes = 128L * mib,
             isLowRamDevice = true,
-            cpuCores = 2
+            cpuCores = 2,
+            totalRamBytes = 1024L * mib
         )
         assertEquals(com.example.perf.PerformanceTier.LEGACY_LOW_RAM, legacyTier)
-        assertEquals(4 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(128L * mib, true))
-        assertEquals(320, com.example.perf.DevicePerformanceProfile.computeThumbnailMaxDimensionPx(legacyTier))
-        assertEquals(1024, com.example.perf.DevicePerformanceProfile.computeFullscreenImageMaxDimensionPx(legacyTier))
-        assertEquals(1200, com.example.perf.DevicePerformanceProfile.computeAttachmentImageMaxDimensionPx(legacyTier))
-        assertEquals(0.10, com.example.perf.DevicePerformanceProfile.computeCoilMemoryCachePercent(legacyTier), 0.001)
-        assertEquals(16L * mib, com.example.perf.DevicePerformanceProfile.computeCoilDiskCacheBytes(legacyTier))
+        assertEquals(3 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(128L * mib, true, 1024L * mib))
+        assertEquals(288, com.example.perf.DevicePerformanceProfile.computeThumbnailMaxDimensionPx(legacyTier))
+        assertEquals(960, com.example.perf.DevicePerformanceProfile.computeFullscreenImageMaxDimensionPx(legacyTier))
+        assertEquals(1120, com.example.perf.DevicePerformanceProfile.computeAttachmentImageMaxDimensionPx(legacyTier))
+        assertEquals(0.08, com.example.perf.DevicePerformanceProfile.computeCoilMemoryCachePercent(legacyTier), 0.001)
+        assertEquals(12L * mib, com.example.perf.DevicePerformanceProfile.computeCoilDiskCacheBytes(legacyTier))
         assertEquals(150L, com.example.perf.DevicePerformanceProfile.computeStreamEmitIntervalMs(legacyTier, 2))
+
+        // 2018 ultra-budget 2 GB RAM quad-core device (even when Android reports isLowRamDevice=false and 256MB heap)
+        val budget2018Tier = com.example.perf.DevicePerformanceProfile.resolveTier(
+            maxHeapBytes = 256L * mib,
+            isLowRamDevice = false,
+            cpuCores = 4,
+            totalRamBytes = 2048L * mib
+        )
+        assertEquals(com.example.perf.PerformanceTier.LEGACY_LOW_RAM, budget2018Tier)
+        assertEquals(3 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(256L * mib, false, 2048L * mib))
+        assertEquals(150L, com.example.perf.DevicePerformanceProfile.computeStreamEmitIntervalMs(budget2018Tier, 4))
 
         val midTier = com.example.perf.DevicePerformanceProfile.resolveTier(
             maxHeapBytes = 256L * mib,
             isLowRamDevice = false,
-            cpuCores = 4
+            cpuCores = 4,
+            totalRamBytes = 3072L * mib
         )
         assertEquals(com.example.perf.PerformanceTier.MID_TIER, midTier)
-        assertEquals(8 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(256L * mib, false))
+        assertEquals(6 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(256L * mib, false, 3072L * mib))
         assertEquals(125L, com.example.perf.DevicePerformanceProfile.computeStreamEmitIntervalMs(midTier, 4))
 
         val modernTier = com.example.perf.DevicePerformanceProfile.resolveTier(
             maxHeapBytes = 512L * mib,
             isLowRamDevice = false,
-            cpuCores = 8
+            cpuCores = 8,
+            totalRamBytes = 8192L * mib
         )
         assertEquals(com.example.perf.PerformanceTier.MODERN, modernTier)
-        assertEquals(16 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(512L * mib, false))
+        assertEquals(16 * 1024 * 1024, com.example.perf.DevicePerformanceProfile.computeThumbnailCacheBytes(512L * mib, false, 8192L * mib))
         assertEquals(512, com.example.perf.DevicePerformanceProfile.computeThumbnailMaxDimensionPx(modernTier))
         assertEquals(1600, com.example.perf.DevicePerformanceProfile.computeFullscreenImageMaxDimensionPx(modernTier))
         assertEquals(100L, com.example.perf.DevicePerformanceProfile.computeStreamEmitIntervalMs(modernTier, 8))
 
-        // Legacy 320px thumbnail bound aggressively downsamples 12MP camera images to avoid OOM
+        // Legacy 288px thumbnail bound aggressively downsamples 12MP camera images to avoid OOM
         val legacySample = LocalMediaCache.calculateInSampleSize(4000, 3000, com.example.perf.DevicePerformanceProfile.computeThumbnailMaxDimensionPx(legacyTier))
         assertEquals(16, legacySample)
     }
-}
 
+    @Test
+    fun `appCheck cooldown and rate limit guards prevent too many attempts retry storms`() {
+        assertTrue(com.example.security.shouldAttemptAppCheckRecovery(nowMs = 10_000L, lastAttemptMs = 0L))
+        assertFalse(
+            com.example.security.shouldAttemptAppCheckRecovery(
+                nowMs = 20_000L,
+                lastAttemptMs = 10_000L,
+                cooldownMs = 25_000L
+            )
+        )
+        assertTrue(
+            com.example.security.shouldAttemptAppCheckRecovery(
+                nowMs = 40_000L,
+                lastAttemptMs = 10_000L,
+                cooldownMs = 25_000L
+            )
+        )
+        assertFalse(
+            com.example.security.shouldAttemptAppCheckRecovery(
+                nowMs = 50_000L,
+                lastAttemptMs = 10_000L,
+                rateLimitUntilMs = 70_000L
+            )
+        )
+
+        assertTrue(com.example.security.isAppCheckRateLimitedError("Too many attempts. Please try again later."))
+        assertTrue(com.example.security.isAppCheckRateLimitedError("HTTP 429 RESOURCE_EXHAUSTED"))
+        assertFalse(com.example.security.isAppCheckRateLimitedError("Network unreachable"))
+
+        val repo = com.example.data.GeminiStudioRepository()
+        assertTrue(repo.isRateLimitOrTooManyAttempts("App Check failed: Too many attempts."))
+        assertFalse(repo.isTransientAiFailure(IllegalStateException("Too many attempts")))
+        assertFalse(repo.isTransientAiFailure(IllegalStateException("HTTP 429 RESOURCE_EXHAUSTED")))
+        assertTrue(repo.formatReadableAiError(IllegalStateException("Too many attempts")).contains("30–60"))
+    }
+}

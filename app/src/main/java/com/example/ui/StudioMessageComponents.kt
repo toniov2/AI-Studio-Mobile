@@ -130,6 +130,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.media.LocalMediaCache
 import com.example.media.formatFileSize
+import com.example.perf.DevicePerformanceProfile
 import com.example.model.AttachmentKind
 import com.example.model.AttachmentMeta
 import com.example.model.ChatMessage
@@ -352,6 +353,15 @@ fun EmptyStudioWorkspace(
                     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
                     val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
                     val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+                    val bannerBrush = remember(primaryContainer, tertiaryContainer, secondaryContainer) {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                primaryContainer,
+                                tertiaryContainer.copy(alpha = 0.92f),
+                                secondaryContainer
+                            )
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = Color.Transparent,
@@ -365,15 +375,7 @@ fun EmptyStudioWorkspace(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            primaryContainer,
-                                            tertiaryContainer.copy(alpha = 0.92f),
-                                            secondaryContainer
-                                        )
-                                    )
-                                )
+                                .background(bannerBrush)
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -571,7 +573,11 @@ fun EmptyStudioWorkspace(
 
             // PixelPlay Stadium Pill Starter Rows
             if (isTwoColumnGrid) {
-                itemsIndexed(cardPairs, key = { rowIdx, _ -> "row_$rowIdx" }) { rowIdx, pair ->
+                itemsIndexed(
+                    items = cardPairs,
+                    key = { rowIdx, _ -> "row_$rowIdx" },
+                    contentType = { _, _ -> "starter_row_pair" }
+                ) { rowIdx, pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -595,7 +601,8 @@ fun EmptyStudioWorkspace(
             } else {
                 itemsIndexed(
                     items = starterCards,
-                    key = { idx, card -> "${idx}_${card.kindHint}" }
+                    key = { idx, card -> "${idx}_${card.kindHint}" },
+                    contentType = { _, _ -> "starter_row" }
                 ) { index, card ->
                     PixelPlayStarterPillRow(
                         card = card,
@@ -619,6 +626,17 @@ private fun PixelPlayHeroFloatingCluster(
 ) {
     val auroraBrush = rememberGeminiAuroraBrush(active = false, alpha = 0.72f)
     val density = LocalDensity.current.density
+    val lowRam = DevicePerformanceProfile.isLegacyOrLowRam
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val heroImageScrim = remember(primaryColor, tertiaryColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                primaryColor.copy(alpha = 0.25f),
+                tertiaryColor.copy(alpha = 0.42f)
+            )
+        )
+    }
 
     // Calm single gentle drift for the hero cluster centerpiece
     val clusterTransition = rememberInfiniteTransition(label = "heroCluster")
@@ -679,7 +697,7 @@ private fun PixelPlayHeroFloatingCluster(
             onClick = onOpenPreview,
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primaryContainer,
-            shadowElevation = 6.dp,
+            shadowElevation = if (lowRam) 1.dp else 6.dp,
             border = BorderStroke(1.5.dp, auroraBrush),
             modifier = Modifier
                 .width(114.dp)
@@ -701,14 +719,7 @@ private fun PixelPlayHeroFloatingCluster(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.42f)
-                                )
-                            )
-                        )
+                        .background(heroImageScrim)
                 )
                 Column(
                     modifier = Modifier
@@ -737,7 +748,7 @@ private fun PixelPlayHeroFloatingCluster(
             onClick = { onClickStarterIndex(0) },
             shape = ExpressiveShapes.Clover,
             color = ExpressiveTealBadge,
-            shadowElevation = 4.dp,
+            shadowElevation = if (lowRam) 1.dp else 4.dp,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .offset(x = 12.dp, y = 12.dp)
@@ -766,7 +777,7 @@ private fun PixelPlayHeroFloatingCluster(
             onClick = { onClickStarterIndex(3) },
             shape = ExpressiveShapes.WavyCircle,
             color = ExpressiveCoralBadge,
-            shadowElevation = 5.dp,
+            shadowElevation = if (lowRam) 1.dp else 5.dp,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .offset(x = (-10).dp, y = (-8).dp)
@@ -792,7 +803,7 @@ private fun PixelPlayHeroFloatingCluster(
             shape = ExpressiveShapes.Squircle,
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
             border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 4.dp,
+            shadowElevation = if (lowRam) 1.dp else 4.dp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .offset(x = 18.dp, y = (-8).dp)
@@ -821,7 +832,7 @@ private fun PixelPlayHeroFloatingCluster(
             onClick = { onClickStarterIndex(2) },
             shape = ExpressiveShapes.ScallopFlower,
             color = ExpressiveSapphireBadge,
-            shadowElevation = 6.dp,
+            shadowElevation = if (lowRam) 1.dp else 6.dp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .offset(x = (-18).dp, y = (-4).dp)
@@ -1011,22 +1022,50 @@ fun MessageFeed(
         }
     }
 
-    LaunchedEffect(messages.size, compareState != null, generationState is GenerationUiState.Error) {
+    val feedRootId = messages.firstOrNull()?.id
+    var trackedRootId by remember { mutableStateOf<String?>(null) }
+    var knownLastUserId by remember { mutableStateOf<String?>(null) }
+    var initializedFeed by remember { mutableStateOf(false) }
+    var justSentUserMsgId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(feedRootId, messages.size, compareState != null, generationState is GenerationUiState.Error) {
+        val newestUser = messages.lastOrNull { it.role == "user" }
+        val isNewSession = initializedFeed && feedRootId != null && trackedRootId != null && feedRootId != trackedRootId
+        val isInitialLoad = !initializedFeed || isNewSession
+        if (isInitialLoad) {
+            trackedRootId = feedRootId
+            knownLastUserId = newestUser?.id
+            justSentUserMsgId = null
+            initializedFeed = true
+        } else if (newestUser != null && newestUser.id.isNotBlank() && newestUser.id != knownLastUserId) {
+            knownLastUserId = newestUser.id
+            justSentUserMsgId = newestUser.id
+        }
         val totalItems = messages.size + (if (compareState != null) 1 else 0) +
             (if (generationState is GenerationUiState.Error) 1 else 0)
         if (totalItems > 0) {
-            listState.animateScrollToItem((totalItems - 1).coerceAtLeast(0))
+            val targetIdx = (totalItems - 1).coerceAtLeast(0)
+            if (isInitialLoad) {
+                // Instant jump avoids composing & laying out dozens of markdown messages during chat open.
+                listState.scrollToItem(targetIdx)
+            } else {
+                val firstVisible = listState.firstVisibleItemIndex
+                if (targetIdx - firstVisible > 6) {
+                    listState.scrollToItem((targetIdx - 3).coerceAtLeast(0))
+                }
+                listState.animateScrollToItem(targetIdx)
+            }
         }
     }
 
     LaunchedEffect(isBusy, compareState != null) {
         if (!isBusy && compareState == null) return@LaunchedEffect
+        val pollMs = if (DevicePerformanceProfile.isLegacyOrLowRam) 220L else 180L
         while (true) {
-            delay(180L)
-            if (!showScrollToBottom) {
+            delay(pollMs)
+            if (!showScrollToBottom && listState.canScrollForward) {
                 val totalItems = listState.layoutInfo.totalItemsCount
                 if (totalItems > 0) {
-                    listState.scrollToItem(totalItems - 1)
+                    listState.scrollToItem(totalItems - 1, scrollOffset = Int.MAX_VALUE / 2)
                 }
             }
         }
@@ -1053,16 +1092,23 @@ fun MessageFeed(
         ) {
             itemsIndexed(
                 items = messages,
-                key = { _, msg -> msg.id.ifBlank { "${msg.role}_${msg.hashCode()}" } },
+                key = { idx, msg -> msg.id.ifBlank { "pending_${msg.role}_$idx" } },
                 contentType = { _, msg -> msg.role }
             ) { idx, msg ->
-                val msgKey = msg.id.ifBlank { "${msg.role}_${msg.hashCode()}" }
+                val msgKey = msg.id.ifBlank { "pending_${msg.role}_$idx" }
                 val isLastModel = idx == messages.lastIndex && msg.role == "model"
-                Box(modifier = Modifier.animateItem(placementSpec = StudioMotion.placementSpring)) {
+                Box(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        placementSpec = StudioMotion.placementSpring,
+                        fadeOutSpec = null
+                    )
+                ) {
                     if (msg.role == "user") {
                         UserMessageBubble(
                             message = msg,
                             showActions = !isBusy,
+                            animateEntrance = msg.id.isNotBlank() && msg.id == justSentUserMsgId,
                             onEdit = { onEditUserMessage(msg) },
                             onDelete = { onDeleteMessage(msg) },
                             onOpenImage = onOpenImage
@@ -1253,7 +1299,7 @@ fun MessageFeed(
             exit = fadeOut() + scaleOut(targetScale = 0.72f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 14.dp)
+                .padding(end = 16.dp, bottom = 12.dp)
         ) {
             ExpressiveMorphIconButton(
                 onClick = {
@@ -1531,12 +1577,28 @@ private fun ImageGeneratingCard(modelName: String) {
 private fun UserMessageBubble(
     message: ChatMessage,
     showActions: Boolean,
+    animateEntrance: Boolean = false,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onOpenImage: (FullscreenImagePayload) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
+    val entranceProgress = remember(message.id) {
+        androidx.compose.animation.core.Animatable(if (animateEntrance) 0f else 1f)
+    }
+
+    LaunchedEffect(animateEntrance, message.id) {
+        if (animateEntrance && entranceProgress.value < 1f) {
+            entranceProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 0.72f,
+                    stiffness = 380f
+                )
+            )
+        }
+    }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -1546,13 +1608,27 @@ private fun UserMessageBubble(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = entranceProgress.value
+                if (p < 0.999f) {
+                    translationY = (1f - p) * 26f * density
+                    val s = 0.93f + 0.07f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = (0.25f + 0.75f * p).coerceIn(0f, 1f)
+                }
+            },
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (message.attachments.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(message.attachments) { meta ->
+                items(
+                    items = message.attachments,
+                    contentType = { AttachmentKind.fromName(it.kind).name }
+                ) { meta ->
                     if (AttachmentKind.fromName(meta.kind) == AttachmentKind.IMAGE) {
                         CachedImageThumbnailCard(
                             meta = meta,
@@ -1965,10 +2041,26 @@ private fun ModelMessageCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     val isImageModel = StudioImageModelOption.entries.any { it.modelId == modelId }
+                    val modelBadgeShape = remember(modelId, isImageModel) {
+                        if (isImageModel) {
+                            ExpressiveShapes.WavyCircle
+                        } else {
+                            when (StudioModelOption.fromModelId(modelId)) {
+                                StudioModelOption.GEMINI_4_HYDROGEN -> ExpressiveShapes.ScallopFlower
+                                StudioModelOption.GEMINI_HELIUM -> ExpressiveShapes.Clover
+                                StudioModelOption.GEMINI_3_8_FLASH -> ExpressiveShapes.GemDiamond
+                                StudioModelOption.GEMINI_3_5_FLASH_LITE -> ExpressiveShapes.SoftHexFlower
+                            }
+                        }
+                    }
                     ExpressiveLivingShapeBadge(
-                        shape = ExpressiveShapes.Squircle,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                        size = 24.dp,
+                        shape = modelBadgeShape,
+                        containerColor = if (isImageModel) {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.80f)
+                        },
+                        size = 28.dp,
                         animateRotation = false,
                         continuousSpin = false
                     ) {
@@ -1976,15 +2068,15 @@ private fun ModelMessageCard(
                             Icon(
                                 imageVector = Icons.Outlined.AutoFixHigh,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(14.dp)
                             )
                         } else {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_studio_symbol),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }

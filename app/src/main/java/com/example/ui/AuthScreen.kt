@@ -3,7 +3,6 @@ package com.example.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -21,12 +20,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,18 +38,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,28 +62,24 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -90,7 +90,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
@@ -113,15 +112,17 @@ import com.example.ui.theme.ExpressiveOnSapphireBadge
 import com.example.ui.theme.ExpressivePlumContainer
 import com.example.ui.theme.ExpressiveSapphireBadge
 import com.example.ui.theme.ExpressiveShapes
-import com.example.ui.theme.ExpressiveStaggeredReveal
 import com.example.ui.theme.GeminiEmerald
 import com.example.ui.theme.StudioCodeTextStyle
 import com.example.ui.theme.StudioKineticShapesBackdrop
 import com.example.ui.theme.StudioMotion
 import com.example.ui.theme.expressivePress
-import com.example.ui.theme.neighborBounce
-import com.example.ui.theme.rememberExpressiveGroupShape
-import com.example.ui.theme.rememberNeighborBounceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.absoluteValue
+
+private const val ONBOARDING_PAGE_COUNT = 4
 
 @Composable
 fun AuthScreen(
@@ -135,16 +136,15 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val strings = LocalStudioStrings.current
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { ONBOARDING_PAGE_COUNT })
 
     var isLoading by remember { mutableStateOf(false) }
     var autoSignInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
-    var selectedFeatureIndex by remember { mutableIntStateOf(0) }
     val diagnostics by produceState<AuthDiagnosticInfo?>(initialValue = null, key1 = context) {
         value = withContext(Dispatchers.IO) { collectAuthDiagnostics(context) }
     }
-    val langBounce = rememberNeighborBounceState()
 
     DisposableEffect(Unit) {
         onDispose {
@@ -168,13 +168,53 @@ fun AuthScreen(
         )
     }
 
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.background,
-            MaterialTheme.colorScheme.surfaceContainerLowest,
-            MaterialTheme.colorScheme.background
+    fun triggerGoogleSignIn(useFallbackDirectly: Boolean = false) {
+        if (isLoading) return
+        autoSignInJob?.cancel()
+        autoSignInJob = null
+        errorMessage = null
+        isLoading = true
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            scope = scope,
+            useGoogleIdFallbackDirectly = useFallbackDirectly,
+            onAuthSuccess = {
+                isLoading = false
+                onAuthSuccess()
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                errorMessage = msg
+            },
+            onAuthCancelled = { notice ->
+                isLoading = false
+                errorMessage = notice
+            }
         )
-    )
+    }
+
+    val bgColor = MaterialTheme.colorScheme.background
+    val lowestColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val bgBrush = remember(bgColor, lowestColor) {
+        Brush.verticalGradient(colors = listOf(bgColor, lowestColor, bgColor))
+    }
+
+    val isLastPage = pagerState.currentPage == ONBOARDING_PAGE_COUNT - 1
+    val skipLabel = when (strings.langCode) {
+        "ru" -> "Пропустить"
+        "uk" -> "Пропустити"
+        "de" -> "Überspringen"
+        "es" -> "Omitir"
+        else -> "Skip"
+    }
+    val nextLabel = when (strings.langCode) {
+        "ru" -> "Далее"
+        "uk" -> "Далі"
+        "de" -> "Weiter"
+        "es" -> "Siguiente"
+        else -> "Next"
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -187,258 +227,199 @@ fun AuthScreen(
     ) {
         val isWideTablet = maxWidth >= 780.dp
 
-        // Calm, subtle GPU-composited M3 Expressive corner shapes backdrop (zero blur)
+        // Calm, subtle GPU-composited M3 Expressive corner backdrop
         StudioKineticShapesBackdrop(
             enabled = true,
-            intensity = 0.30f
+            intensity = 0.28f
         )
 
-        val topStatusAndLang: @Composable () -> Unit = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = if (isWideTablet) 720.dp else 520.dp)
+                .padding(horizontal = if (isWideTablet) 32.dp else 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Minimal, clean top bar (NO language strip clutter!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                ExpressiveStaggeredReveal(index = 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ExpressiveBetaBadge(
-                            label = strings.betaPillLabel,
-                            onClick = { showDiagnostics = true },
-                            modifier = Modifier.testTag("auth_beta_badge")
-                        )
-
-                        if (diagnostics?.sha1MatchesDebugKeystore == true) {
-                            Surface(
-                                onClick = { showDiagnostics = true },
-                                shape = ExpressiveShapes.Pill,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, GeminiEmerald.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .expressivePress(pressedScale = 0.93f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CheckCircle,
-                                        contentDescription = null,
-                                        tint = GeminiEmerald,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "SHA-1 OK",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = GeminiEmerald
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Connected Material 3 Expressive Button Group for live language switching
-                ExpressiveStaggeredReveal(index = 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val langs = AppLanguage.entries
-                        langs.forEachIndexed { idx, lang ->
-                            val selected = appLanguage == lang
-                            val langInteraction = remember { MutableInteractionSource() }
-                            val pressed by langInteraction.collectIsPressedAsState()
-                            val groupShape = rememberExpressiveGroupShape(
-                                index = idx,
-                                count = langs.size,
-                                selected = selected,
-                                pressed = pressed,
-                                outerRadius = 20.dp,
-                                innerRadius = 6.dp,
-                                selectedRadius = 22.dp,
-                                pressedRadius = 11.dp
-                            )
-                            val containerColor by animateColorAsState(
-                                targetValue = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                animationSpec = tween(180),
-                                label = "authLangBg"
-                            )
-                            val contentColor by animateColorAsState(
-                                targetValue = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                animationSpec = tween(180),
-                                label = "authLangFg"
-                            )
-                            Surface(
-                                onClick = { onSelectLanguage(lang) },
-                                interactionSource = langInteraction,
-                                shape = groupShape,
-                                color = containerColor,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .neighborBounce(langBounce, idx, pressedScale = 1.06f)
-                                    .testTag("auth_lang_${lang.code}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = lang.shortBadge,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
-                                        ),
-                                        color = contentColor,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val heroSection: @Composable () -> Unit = {
-            ExpressiveStaggeredReveal(index = 1) {
-                AuthKineticHeroStage(
-                    appTitle = strings.authAppTitle,
-                    headline = strings.authHeroHeadline,
-                    subtitle = strings.authHeroSubtitle,
-                    isWideTablet = isWideTablet
+                ExpressiveBetaBadge(
+                    label = strings.betaPillLabel,
+                    onClick = { showDiagnostics = true },
+                    modifier = Modifier.testTag("auth_beta_badge")
                 )
-            }
-        }
 
-        val betaAndFeaturesSection: @Composable () -> Unit = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(if (isWideTablet) 14.dp else 8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                // Compact beta pill row
-                ExpressiveStaggeredReveal(index = 2) {
-                    val betaInteraction = remember { MutableInteractionSource() }
-                    val betaPressed by betaInteraction.collectIsPressedAsState()
-                    val betaRadius by animateDpAsState(
-                        targetValue = if (betaPressed) 14.dp else 22.dp,
-                        animationSpec = StudioMotion.snappySpring(),
-                        label = "authBetaBannerRadius"
-                    )
+                if (!isLastPage) {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(ONBOARDING_PAGE_COUNT - 1)
+                            }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("onboarding_skip_button")
+                    ) {
+                        Text(
+                            text = skipLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (diagnostics?.sha1MatchesDebugKeystore == true) {
                     Surface(
                         onClick = { showDiagnostics = true },
-                        interactionSource = betaInteraction,
-                        shape = RoundedCornerShape(betaRadius),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.28f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.34f)),
+                        shape = ExpressiveShapes.Pill,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, GeminiEmerald.copy(alpha = 0.35f)),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .expressivePress(pressedScale = 0.97f)
+                            .minimumInteractiveComponentSize()
+                            .expressivePress(pressedScale = 0.94f)
                     ) {
                         Row(
-                            modifier = Modifier.padding(
-                                horizontal = if (isWideTablet) 16.dp else 12.dp,
-                                vertical = if (isWideTablet) 12.dp else 8.dp
-                            ),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            ExpressiveLivingShapeBadge(
-                                shape = ExpressiveShapes.Starburst,
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                size = if (isWideTablet) 34.dp else 28.dp,
-                                continuousSpin = false
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Science,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(if (isWideTablet) 18.dp else 15.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = GeminiEmerald,
+                                modifier = Modifier.size(14.dp)
+                            )
                             Text(
-                                text = strings.authBetaNotice,
-                                style = if (isWideTablet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                modifier = Modifier.weight(1f)
+                                text = "SHA-1 OK",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GeminiEmerald
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.size(48.dp))
+                }
+            }
+
+            // Multi-page onboarding carousel with smooth GPU parallax
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) { page ->
+                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
+                val contentAlpha = (1f - pageOffset * 0.55f).coerceIn(0.45f, 1f)
+                val contentScale = (1f - pageOffset * 0.06f).coerceIn(0.94f, 1f)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = contentAlpha
+                            scaleX = contentScale
+                            scaleY = contentScale
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (page) {
+                        0 -> OnboardingWelcomePage(
+                            appTitle = strings.authAppTitle,
+                            headline = strings.authHeroHeadline,
+                            subtitle = strings.authHeroSubtitle,
+                            betaNotice = strings.authBetaNotice,
+                            isWideTablet = isWideTablet,
+                            onBetaClick = { showDiagnostics = true }
+                        )
+                        1 -> OnboardingFeaturePage(
+                            title = strings.authFeature2Title,
+                            body = strings.authFeature2Body,
+                            icon = Icons.Outlined.Code,
+                            badgeShape = ExpressiveShapes.ScallopFlower,
+                            badgeColor = ExpressiveSapphireBadge,
+                            badgeContentColor = ExpressiveOnSapphireBadge,
+                            accentShape = ExpressiveShapes.Clover,
+                            accentColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            pills = listOf("Android Compose", "React · Node.js", "HTML5 Live Preview", "Termux Gradle APK"),
+                            isWideTablet = isWideTablet
+                        )
+                        2 -> OnboardingFeaturePage(
+                            title = strings.authFeature1Title,
+                            body = strings.authFeature1Body,
+                            icon = Icons.Outlined.PermMedia,
+                            badgeShape = ExpressiveShapes.Clover,
+                            badgeColor = ExpressivePlumContainer,
+                            badgeContentColor = ExpressiveOnPlumContainer,
+                            accentShape = ExpressiveShapes.Cookie7,
+                            accentColor = ExpressiveCoralBadge.copy(alpha = 0.45f),
+                            pills = listOf("Compare A/B", "Google Search", "URL Context", "Python & JSON", "Vision & Voice"),
+                            isWideTablet = isWideTablet
+                        )
+                        else -> OnboardingLanguageAndSyncPage(
+                            langCode = strings.langCode,
+                            selectedLanguage = appLanguage,
+                            cloudSyncTitle = strings.authFeature3Title,
+                            cloudSyncBody = strings.authFeature3Body,
+                            isWideTablet = isWideTablet,
+                            onSelectLanguage = onSelectLanguage
+                        )
+                    }
+                }
+            }
+
+            // Bottom dock: page dots + clean morphing CTA
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Animated M3 Expressive expanding pill indicator
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(ONBOARDING_PAGE_COUNT) { idx ->
+                        val active = pagerState.currentPage == idx
+                        val pillWidth by animateDpAsState(
+                            targetValue = if (active) 26.dp else 8.dp,
+                            animationSpec = StudioMotion.snappySpring(),
+                            label = "pagerDotWidth"
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (active) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            animationSpec = tween(200),
+                            label = "pagerDotColor"
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(8.dp)
+                                    .width(pillWidth)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
                             )
                         }
                     }
                 }
 
-                // Connected M3 Expressive Bento Feature Cards
-                ExpressiveStaggeredReveal(index = 2) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(if (isWideTablet) 6.dp else 4.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        AuthFeatureCard(
-                            icon = Icons.Outlined.Code,
-                            shape = ExpressiveShapes.ScallopFlower,
-                            containerColor = ExpressiveSapphireBadge,
-                            contentColor = ExpressiveOnSapphireBadge,
-                            title = strings.authFeature2Title,
-                            subtitle = strings.authFeature2Body,
-                            selected = selectedFeatureIndex == 0,
-                            isWideTablet = isWideTablet,
-                            baseTopRadius = 24.dp,
-                            baseBottomRadius = 8.dp,
-                            onClick = { selectedFeatureIndex = 0 }
-                        )
-                        AuthFeatureCard(
-                            icon = Icons.Outlined.PermMedia,
-                            shape = ExpressiveShapes.Clover,
-                            containerColor = ExpressivePlumContainer,
-                            contentColor = ExpressiveOnPlumContainer,
-                            title = strings.authFeature1Title,
-                            subtitle = strings.authFeature1Body,
-                            selected = selectedFeatureIndex == 1,
-                            isWideTablet = isWideTablet,
-                            baseTopRadius = 8.dp,
-                            baseBottomRadius = 8.dp,
-                            onClick = { selectedFeatureIndex = 1 }
-                        )
-                        AuthFeatureCard(
-                            icon = Icons.Outlined.CloudSync,
-                            shape = ExpressiveShapes.Cookie7,
-                            containerColor = ExpressiveCoralBadge,
-                            contentColor = ExpressiveOnCoralBadge,
-                            title = strings.authFeature3Title,
-                            subtitle = strings.authFeature3Body,
-                            selected = selectedFeatureIndex == 2,
-                            isWideTablet = isWideTablet,
-                            baseTopRadius = 8.dp,
-                            baseBottomRadius = 24.dp,
-                            onClick = { selectedFeatureIndex = 2 }
-                        )
-                    }
-                }
-            }
-        }
-
-        val ctaAndFooterSection: @Composable () -> Unit = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
                 val mismatchDiag = diagnostics
-                if (mismatchDiag != null && !mismatchDiag.sha1MatchesDebugKeystore) {
+                if (mismatchDiag != null && !mismatchDiag.sha1MatchesDebugKeystore && isLastPage) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(18.dp),
@@ -479,244 +460,215 @@ fun AuthScreen(
                     }
                 }
 
-                ExpressiveMorphButton(
-                    onClick = {
-                        if (isLoading) return@ExpressiveMorphButton
-                        autoSignInJob?.cancel()
-                        autoSignInJob = null
-                        errorMessage = null
-                        isLoading = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            useGoogleIdFallbackDirectly = false,
-                            onAuthSuccess = {
-                                isLoading = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            onAuthCancelled = { notice ->
-                                isLoading = false
-                                errorMessage = notice
-                            }
-                        )
+                AnimatedContent(
+                    targetState = isLastPage,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = StudioMotion.snappySpring()))
+                            .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.96f))
                     },
-                    enabled = !isLoading,
-                    restingRadius = if (isLoading) 18.dp else 28.dp,
-                    pressedRadius = 12.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .testTag("google_sign_in_button")
-                ) {
-                    AnimatedContent(
-                        targetState = isLoading,
-                        transitionSpec = {
-                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = StudioMotion.snappySpring()))
-                                .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.92f))
-                        },
-                        label = "ctaContentMorph"
-                    ) { loading ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                    label = "onboardingCtaSwap"
+                ) { onFinalPage ->
+                    if (!onFinalPage) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (loading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.4.dp
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
+                            ExpressiveMorphButton(
+                                onClick = {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(
+                                            (pagerState.currentPage + 1).coerceAtMost(ONBOARDING_PAGE_COUNT - 1)
+                                        )
+                                    }
+                                },
+                                restingRadius = 28.dp,
+                                pressedRadius = 14.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .testTag("onboarding_next_button")
+                            ) {
                                 Text(
-                                    text = strings.authSigningIn,
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = strings.authSignInGoogle,
+                                    text = nextLabel,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            TextButton(
+                                onClick = { triggerGoogleSignIn(false) },
+                                enabled = !isLoading,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("google_sign_in_button")
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(strings.authSigningIn)
+                                } else {
+                                    Text(
+                                        text = strings.authSignInGoogle,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ExpressiveMorphButton(
+                                onClick = { triggerGoogleSignIn(false) },
+                                enabled = !isLoading,
+                                restingRadius = if (isLoading) 18.dp else 28.dp,
+                                pressedRadius = 12.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .testTag("google_sign_in_button")
+                            ) {
+                                AnimatedContent(
+                                    targetState = isLoading,
+                                    transitionSpec = {
+                                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = StudioMotion.snappySpring()))
+                                            .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.92f))
+                                    },
+                                    label = "ctaContentMorph"
+                                ) { loading ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (loading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                strokeWidth = 2.4.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = strings.authSigningIn,
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
+                                        } else {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f))
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = strings.authSignInGoogle,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (errorMessage != null) {
+                                ExpressiveMorphOutlinedButton(
+                                    onClick = { triggerGoogleSignIn(true) },
+                                    enabled = !isLoading,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("google_id_fallback_button")
+                                ) {
+                                    Text(
+                                        text = "Google ID Fallback",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = strings.authSyncFootnote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                            Surface(
+                                onClick = { showDiagnostics = true },
+                                shape = ExpressiveShapes.Pill,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .expressivePress(pressedScale = 0.94f)
+                                    .testTag("auth_diagnostics_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.BugReport,
+                                        contentDescription = strings.authDiagnosticsLink,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = strings.authDiagnosticsLink,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
                 }
-
-                if (errorMessage != null) {
-                    ExpressiveMorphOutlinedButton(
-                        onClick = {
-                            if (isLoading) return@ExpressiveMorphOutlinedButton
-                            autoSignInJob?.cancel()
-                            autoSignInJob = null
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                scope = scope,
-                                useGoogleIdFallbackDirectly = true,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                onAuthCancelled = { notice ->
-                                    isLoading = false
-                                    errorMessage = notice
-                                }
-                            )
-                        },
-                        enabled = !isLoading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("google_id_fallback_button")
-                    ) {
-                        Text(
-                            text = "Google ID Fallback",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-
-                // Stacked footer so BOTH footnote and diagnostics chip display in full with zero truncation
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = strings.authSyncFootnote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
-                    Surface(
-                        onClick = { showDiagnostics = true },
-                        shape = ExpressiveShapes.Pill,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .expressivePress(pressedScale = 0.92f)
-                            .testTag("auth_diagnostics_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.BugReport,
-                                contentDescription = strings.authDiagnosticsLink,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = strings.authDiagnosticsLink,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (isWideTablet) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 1080.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 36.dp, vertical = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(36.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    topStatusAndLang()
-                    heroSection()
-                    ctaAndFooterSection()
-                }
-                Box(
-                    modifier = Modifier.weight(1.04f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    betaAndFeaturesSection()
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                topStatusAndLang()
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp)
-                ) {
-                    heroSection()
-                    betaAndFeaturesSection()
-                }
-                ctaAndFooterSection()
             }
         }
     }
 
     if (showDiagnostics) {
-        val resolvedInfo = diagnostics ?: remember(context) { collectAuthDiagnostics(context) }
-        AuthDiagnosticsDialog(
-            info = resolvedInfo,
-            blurEnabled = blurEnabled,
-            onDismiss = { showDiagnostics = false }
-        )
+        val resolvedInfo = diagnostics
+        if (resolvedInfo != null) {
+            AuthDiagnosticsDialog(
+                info = resolvedInfo,
+                blurEnabled = blurEnabled,
+                onDismiss = { showDiagnostics = false }
+            )
+        }
     }
 }
 
 @Composable
-private fun AuthKineticHeroStage(
+private fun OnboardingWelcomePage(
     appTitle: String,
     headline: String,
     subtitle: String,
-    isWideTablet: Boolean
+    betaNotice: String,
+    isWideTablet: Boolean,
+    onBetaClick: () -> Unit
 ) {
     val transition = rememberInfiniteTransition(label = "authHeroHalo")
-    val haloScale by transition.animateFloat(
+    val haloScaleState = transition.animateFloat(
         initialValue = 0.96f,
         targetValue = 1.05f,
         animationSpec = infiniteRepeatable(
@@ -725,7 +677,7 @@ private fun AuthKineticHeroStage(
         ),
         label = "heroHaloScale"
     )
-    val haloAlpha by transition.animateFloat(
+    val haloAlphaState = transition.animateFloat(
         initialValue = 0.14f,
         targetValue = 0.28f,
         animationSpec = infiniteRepeatable(
@@ -735,47 +687,56 @@ private fun AuthKineticHeroStage(
         label = "heroHaloAlpha"
     )
 
-    val outerHaloSize = if (isWideTablet) 114.dp else 94.dp
-    val innerHaloSize = if (isWideTablet) 88.dp else 74.dp
-    val markSize = if (isWideTablet) 64.dp else 56.dp
-
     Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (isWideTablet) 10.dp else 7.dp),
-        modifier = Modifier.fillMaxWidth()
+        verticalArrangement = Arrangement.spacedBy(if (isWideTablet) 18.dp else 14.dp)
     ) {
-        // Calm, clean Material 3 Expressive breathing circular halo around the steady app mark
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(outerHaloSize)
+            modifier = Modifier.size(if (isWideTablet) 172.dp else 148.dp)
         ) {
+            // Subtle flanking geometric M3 Expressive accents
             Box(
                 modifier = Modifier
-                    .size(outerHaloSize)
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 8.dp)
+                    .size(28.dp)
+                    .clip(ExpressiveShapes.Clover)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = 14.dp, start = 10.dp)
+                    .size(24.dp)
+                    .clip(ExpressiveShapes.ScallopFlower)
+                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f))
+            )
+            Box(
+                modifier = Modifier
+                    .size(if (isWideTablet) 136.dp else 118.dp)
                     .graphicsLayer {
-                        scaleX = haloScale
-                        scaleY = haloScale
-                        alpha = haloAlpha
+                        val s = haloScaleState.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = haloAlphaState.value
                     }
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                     .border(
-                        width = 1.2.dp,
+                        width = 1.4.dp,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
                         shape = CircleShape
                     )
             )
-            Box(
-                modifier = Modifier
-                    .size(innerHaloSize)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f))
-            )
             Surface(
                 shape = ExpressiveShapes.Squircle,
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)),
-                modifier = Modifier.size(markSize)
+                border = BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.52f)),
+                modifier = Modifier.size(if (isWideTablet) 82.dp else 72.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_studio_mark),
@@ -789,22 +750,25 @@ private fun AuthKineticHeroStage(
         Surface(
             shape = ExpressiveShapes.Pill,
             color = MaterialTheme.colorScheme.primaryContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_studio_symbol),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = appTitle.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp
+                    ),
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
@@ -812,122 +776,339 @@ private fun AuthKineticHeroStage(
 
         Text(
             text = headline,
-            style = if (isWideTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
+            style = (if (isWideTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineLarge)
+                .copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
+
         Text(
             text = subtitle,
-            style = if (isWideTablet) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = if (isWideTablet) 12.dp else 6.dp)
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
+
+        Surface(
+            onClick = onBetaClick,
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .expressivePress(pressedScale = 0.97f)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ExpressiveLivingShapeBadge(
+                    shape = ExpressiveShapes.Starburst,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    size = 30.dp,
+                    animateRotation = false
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Science,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Text(
+                    text = betaNotice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OnboardingFeaturePage(
+    title: String,
+    body: String,
+    icon: ImageVector,
+    badgeShape: androidx.compose.ui.graphics.Shape,
+    badgeColor: Color,
+    badgeContentColor: Color,
+    accentShape: androidx.compose.ui.graphics.Shape,
+    accentColor: Color,
+    pills: List<String>,
+    isWideTablet: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (isWideTablet) 22.dp else 18.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(if (isWideTablet) 144.dp else 128.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 8.dp, end = 6.dp)
+                    .size(44.dp)
+                    .clip(accentShape)
+                    .background(accentColor)
+            )
+            ExpressiveLivingShapeBadge(
+                shape = badgeShape,
+                containerColor = badgeColor,
+                size = if (isWideTablet) 96.dp else 86.dp,
+                animateRotation = false
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = badgeContentColor,
+                    modifier = Modifier.size(if (isWideTablet) 42.dp else 38.dp)
+                )
+            }
+        }
+
+        Text(
+            text = title,
+            style = (if (isWideTablet) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium)
+                .copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 10.dp)
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 6.dp)
+        ) {
+            pills.forEach { label ->
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun AuthFeatureCard(
-    icon: ImageVector,
-    shape: Shape,
-    containerColor: Color,
-    contentColor: Color,
-    title: String,
-    subtitle: String,
-    selected: Boolean,
+private fun OnboardingLanguageAndSyncPage(
+    langCode: String,
+    selectedLanguage: AppLanguage,
+    cloudSyncTitle: String,
+    cloudSyncBody: String,
     isWideTablet: Boolean,
-    baseTopRadius: Dp,
-    baseBottomRadius: Dp,
-    onClick: () -> Unit
+    onSelectLanguage: (AppLanguage) -> Unit
 ) {
-    val cardInteraction = remember { MutableInteractionSource() }
-    val pressed by cardInteraction.collectIsPressedAsState()
-    val targetTop = when {
-        pressed -> 14.dp
-        selected -> 24.dp
-        else -> baseTopRadius
+    val titleText = when (langCode) {
+        "ru" -> "Выберите язык"
+        "uk" -> "Оберіть мову"
+        "de" -> "Sprache wählen"
+        "es" -> "Elige tu idioma"
+        else -> "Choose your language"
     }
-    val targetBottom = when {
-        pressed -> 14.dp
-        selected -> 24.dp
-        else -> baseBottomRadius
+    val subtitleText = when (langCode) {
+        "ru" -> "Его можно изменить позже в настройках профиля."
+        "uk" -> "Мову можна змінити пізніше в налаштуваннях профілю."
+        "de" -> "Du kannst sie später in den Einstellungen ändern."
+        "es" -> "Puedes cambiarlo luego en los ajustes del perfil."
+        else -> "You can change this anytime in profile settings."
     }
-    // Smoothly animate BOTH selecting AND deselecting corners with zero snapping
-    val topRadius by animateDpAsState(targetTop, StudioMotion.snappySpring(), label = "authFeatureTopR")
-    val bottomRadius by animateDpAsState(targetBottom, StudioMotion.snappySpring(), label = "authFeatureBottomR")
-    val cardShape = RoundedCornerShape(
-        topStart = topRadius,
-        topEnd = topRadius,
-        bottomStart = bottomRadius,
-        bottomEnd = bottomRadius
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        animationSpec = tween(200),
-        label = "authFeatureBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
-        },
-        animationSpec = tween(200),
-        label = "authFeatureBorder"
-    )
 
-    Surface(
-        onClick = onClick,
-        interactionSource = cardInteraction,
-        shape = cardShape,
-        color = bgColor,
-        border = BorderStroke(if (selected) 1.3.dp else 1.dp, borderColor),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .expressivePress(pressedScale = 0.97f)
-            .animateContentSize(animationSpec = StudioMotion.layoutSizeSpring())
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = if (isWideTablet) 16.dp else 12.dp,
-                vertical = if (isWideTablet) 14.dp else 9.dp
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isWideTablet) 14.dp else 11.dp)
+        ExpressiveLivingShapeBadge(
+            shape = ExpressiveShapes.WavyCircle,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            size = if (isWideTablet) 72.dp else 64.dp,
+            animateRotation = false
         ) {
-            ExpressiveLivingShapeBadge(
-                shape = shape,
-                containerColor = containerColor,
-                size = if (isWideTablet) 46.dp else 38.dp,
-                animateRotation = selected,
-                continuousSpin = false,
-                rotationDegreesAmplitude = 5f
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(if (isWideTablet) 22.dp else 18.dp)
-                )
+            Icon(
+                imageVector = Icons.Outlined.Language,
+                contentDescription = titleText,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(if (isWideTablet) 32.dp else 28.dp)
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = titleText,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitleText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        // Clean 2×3 language grid (replaces the cramped top strip!)
+        val langs = AppLanguage.entries
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            langs.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { lang ->
+                        val selected = selectedLanguage == lang
+                        val containerColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            animationSpec = tween(180),
+                            label = "langCardBg"
+                        )
+                        val borderColor by animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            },
+                            animationSpec = tween(180),
+                            label = "langCardBorder"
+                        )
+                        Surface(
+                            onClick = { onSelectLanguage(lang) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = containerColor,
+                            border = BorderStroke(if (selected) 1.4.dp else 0.75.dp, borderColor),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 54.dp)
+                                .expressivePress(pressedScale = 0.96f)
+                                .testTag("auth_lang_${lang.code}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = lang.shortBadge,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    Text(
+                                        text = lang.nativeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+        }
+
+        // Compact Cloud Sync & Free Spark Quotas info pill
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = title,
-                    style = if (isWideTablet) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = if (isWideTablet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                ExpressiveLivingShapeBadge(
+                    shape = ExpressiveShapes.Cookie7,
+                    containerColor = ExpressiveCoralBadge,
+                    size = 38.dp,
+                    animateRotation = false
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudSync,
+                        contentDescription = null,
+                        tint = ExpressiveOnCoralBadge,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = cloudSyncTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = cloudSyncBody,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

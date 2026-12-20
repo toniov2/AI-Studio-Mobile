@@ -77,7 +77,7 @@ object AttachmentLoader {
         } catch (e: CancellationException) {
             throw e
         } catch (_: OutOfMemoryError) {
-            LocalMediaCache.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            LocalMediaCache.evictAll()
             Result.failure(IllegalArgumentException("Недостаточно памяти для обработки этого файла. Выберите файл меньшего размера."))
         } catch (e: Exception) {
             Result.failure(e)
@@ -138,12 +138,11 @@ object AttachmentLoader {
                     val decodeOpts = BitmapFactory.Options().apply {
                         inSampleSize = sample
                         inPreferredConfig = preferredConfig
-                        inDither = preferRgb565
                     }
                     decoded = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOpts)
                     if (decoded != null) break
                 } catch (_: OutOfMemoryError) {
-                    LocalMediaCache.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+                    LocalMediaCache.evictAll()
                 }
             }
 

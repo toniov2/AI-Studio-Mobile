@@ -1878,10 +1878,18 @@ private fun SandboxedHtmlPreview(
                         useWideViewPort = true
                         builtInZoomControls = true
                         displayZoomControls = false
+                        setSupportMultipleWindows(false)
+                        javaScriptCanOpenWindowsAutomatically = false
+                        if (com.example.perf.DevicePerformanceProfile.isLegacyOrLowRam) {
+                            cacheMode = WebSettings.LOAD_NO_CACHE
+                        }
                     }
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            loadProgress = newProgress.coerceIn(0, 100)
+                            val clamped = newProgress.coerceIn(0, 100)
+                            if (clamped != loadProgress) {
+                                loadProgress = clamped
+                            }
                         }
                     }
                     webViewClient = object : WebViewClient() {

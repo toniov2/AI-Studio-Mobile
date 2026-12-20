@@ -226,14 +226,10 @@ fun StudioWorkspaceScreen(
 
     val activeSessionId by viewModel.activeSessionId.collectAsStateWithLifecycle()
     val workspaceConfig by viewModel.workspaceConfig.collectAsStateWithLifecycle()
-    val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
-    val presetsState by viewModel.presetsState.collectAsStateWithLifecycle()
     val messagesState by viewModel.activeMessagesState.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val usageStats by viewModel.usageStats.collectAsStateWithLifecycle()
-    val mediaCacheSizeBytes by viewModel.mediaCacheSizeBytes.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -362,14 +358,13 @@ fun StudioWorkspaceScreen(
         }
 
         val sidebarContent: @Composable (Modifier) -> Unit = { sidebarModifier ->
-            StudioSidebar(
-                sessionsState = sessionsState,
-                presetsState = presetsState,
-                bookmarkedReplies = userPreferences.bookmarkedReplies,
+            StudioSidebarHost(
+                viewModel = viewModel,
                 activeSessionId = activeSessionId,
+                bookmarkedReplies = userPreferences.bookmarkedReplies,
                 pinnedSessionIds = userPreferences.pinnedSessionIds,
-                searchQuery = searchQuery,
-                onSearchChange = viewModel::updateSearchQuery,
+                blurEnabled = userPreferences.ambientBlurEnabled,
+                isVisible = if (isExpandedLayout) isTabletSidebarOpen else !drawerState.isClosed,
                 onNewChat = {
                     viewModel.startNewSession()
                     if (isExpandedLayout) isTabletSidebarOpen = false else scope.launch { drawerState.close() }
@@ -384,20 +379,15 @@ fun StudioWorkspaceScreen(
                     viewModel.applyPreset(preset)
                     if (isExpandedLayout) isTabletSidebarOpen = false else scope.launch { drawerState.close() }
                 },
-                onDeletePreset = { preset -> viewModel.deletePreset(preset.id) },
                 onInsertBookmarkToPrompt = { reply ->
                     viewModel.updatePromptInput(reply.fullText)
                     if (isExpandedLayout) isTabletSidebarOpen = false else scope.launch { drawerState.close() }
                 },
-                onDeleteBookmark = viewModel::deleteBookmarkedReply,
-                onRetryCloudSync = viewModel::retryCloudSync,
                 onOpenBetaProfile = {
                     if (isExpandedLayout) isTabletSidebarOpen = false else scope.launch { drawerState.close() }
                     viewModel.refreshMediaCacheSize()
                     showAccountDialog = true
                 },
-                blurEnabled = userPreferences.ambientBlurEnabled,
-                onNotify = viewModel::showMessage,
                 modifier = sidebarModifier
             )
         }
@@ -680,6 +670,7 @@ fun StudioWorkspaceScreen(
     }
 
     if (showPreviewSheet) {
+        val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
         val activeMessages = (messagesState as? CloudUiState.Success)?.data.orEmpty()
         val activeSessionTitle = (sessionsState as? CloudUiState.Success)?.data
             ?.firstOrNull { it.id == activeSessionId }
@@ -958,6 +949,8 @@ fun StudioWorkspaceScreen(
     }
 
     if (showAccountDialog) {
+        val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
+        val mediaCacheSizeBytes by viewModel.mediaCacheSizeBytes.collectAsStateWithLifecycle()
         val activeModelId = if (workspaceConfig.runMode == StudioRunMode.IMAGE_GEN) {
             workspaceConfig.imageModel.modelId
         } else {
@@ -1081,6 +1074,51 @@ fun StudioWorkspaceScreen(
             onDismiss = { actionSheetMessagePair = null }
         )
     }
+}
+
+@Composable
+private fun StudioSidebarHost(
+    viewModel: StudioViewModel,
+    activeSessionId: String?,
+    bookmarkedReplies: List<com.example.model.BookmarkedReply>,
+    pinnedSessionIds: Set<String>,
+    blurEnabled: Boolean,
+    isVisible: Boolean,
+    onNewChat: () -> Unit,
+    onCloseSidebar: (() -> Unit)?,
+    onSelectSession: (ChatSession) -> Unit,
+    onOpenSessionActions: (ChatSession) -> Unit,
+    onSelectPreset: (com.example.model.PromptPreset) -> Unit,
+    onInsertBookmarkToPrompt: (com.example.model.BookmarkedReply) -> Unit,
+    onOpenBetaProfile: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
+    val presetsState by viewModel.presetsState.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    StudioSidebar(
+        sessionsState = sessionsState,
+        presetsState = presetsState,
+        bookmarkedReplies = bookmarkedReplies,
+        activeSessionId = activeSessionId,
+        pinnedSessionIds = pinnedSessionIds,
+        searchQuery = searchQuery,
+        onSearchChange = viewModel::updateSearchQuery,
+        onNewChat = onNewChat,
+        onCloseSidebar = onCloseSidebar,
+        onSelectSession = onSelectSession,
+        onOpenSessionActions = onOpenSessionActions,
+        onSelectPreset = onSelectPreset,
+        onDeletePreset = { preset -> viewModel.deletePreset(preset.id) },
+        onInsertBookmarkToPrompt = onInsertBookmarkToPrompt,
+        onDeleteBookmark = viewModel::deleteBookmarkedReply,
+        onRetryCloudSync = viewModel::retryCloudSync,
+        onOpenBetaProfile = onOpenBetaProfile,
+        blurEnabled = blurEnabled,
+        isVisible = isVisible,
+        onNotify = viewModel::showMessage,
+        modifier = modifier
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2108,13 +2146,20 @@ private fun StudioMainScaffold(
                 }
             }
 
+            var flyingBubble by remember { mutableStateOf<FlyingMessageBubble?>(null) }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clipToBounds(),
-                contentAlignment = Alignment.TopCenter
             ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clipToBounds(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
                 when (messagesState) {
                     is CloudUiState.Loading -> {
                         Column(
@@ -2223,6 +2268,13 @@ private fun StudioMainScaffold(
                 onUndoEnhancePrompt = onUndoEnhancePrompt,
                 onCountTokens = onCountTokens,
                 onSend = onSendPrompt,
+                onLaunchSendBubble = { text, count ->
+                    flyingBubble = FlyingMessageBubble(
+                        id = System.nanoTime(),
+                        text = text,
+                        attachmentCount = count
+                    )
+                },
                 onStop = onStopGeneration,
                 onTakePhoto = onTakePhoto,
                 onPickPhoto = onPickPhoto,
@@ -2233,6 +2285,18 @@ private fun StudioMainScaffold(
                 onRemoveAttachment = onRemoveAttachment,
                 onOpenPendingImage = onOpenImage
             )
+                }
+
+                StudioSendBubbleOverlay(
+                    bubble = flyingBubble,
+                    onFinished = { finishedId ->
+                        if (flyingBubble?.id == finishedId) {
+                            flyingBubble = null
+                        }
+                    },
+                    modifier = Modifier.matchParentSize()
+                )
+            }
         }
     }
     }
@@ -2353,6 +2417,7 @@ private fun StudioComposerBarHost(
     onUndoEnhancePrompt: () -> Unit,
     onCountTokens: () -> Unit,
     onSend: () -> Unit,
+    onLaunchSendBubble: (previewText: String, attachmentCount: Int) -> Unit,
     onStop: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickPhoto: () -> Unit,
@@ -2400,6 +2465,7 @@ private fun StudioComposerBarHost(
         onUndoEnhancePrompt = onUndoEnhancePrompt,
         onCountTokens = onCountTokens,
         onSend = onSend,
+        onLaunchSendBubble = onLaunchSendBubble,
         onStop = onStop,
         onTakePhoto = onTakePhoto,
         onPickPhoto = onPickPhoto,
@@ -2413,637 +2479,7 @@ private fun StudioComposerBarHost(
 }
 
 @Composable
-private fun StudioComposerBar(
-    runMode: StudioRunMode,
-    appPlatform: StudioAppPlatform,
-    systemInstruction: String,
-    imageStylePreset: StudioImageStylePreset,
-    promptVariables: Map<String, String>,
-    promptInput: String,
-    pendingAttachments: List<PendingAttachment>,
-    generationState: GenerationUiState,
-    isDictatingSpeech: Boolean,
-    dictationLanguage: DictationLanguage,
-    ambientBlurEnabled: Boolean,
-    promptTokenCount: Int?,
-    isCountingTokens: Boolean,
-    isEnhancingPrompt: Boolean,
-    canUndoPromptEnhance: Boolean,
-    hapticsEnabled: Boolean,
-    onPromptChange: (String) -> Unit,
-    onSelectImageStyle: (StudioImageStylePreset) -> Unit,
-    onUpdatePromptVariable: (String, String) -> Unit,
-    onEnhancePrompt: () -> Unit,
-    onUndoEnhancePrompt: () -> Unit,
-    onCountTokens: () -> Unit,
-    onSend: () -> Unit,
-    onStop: () -> Unit,
-    onTakePhoto: () -> Unit,
-    onPickPhoto: () -> Unit,
-    onPickDocument: () -> Unit,
-    onPickAudio: () -> Unit,
-    onToggleDictation: () -> Unit,
-    onCycleDictationLanguage: () -> Unit,
-    onRemoveAttachment: (String) -> Unit,
-    onOpenPendingImage: (FullscreenImagePayload) -> Unit
-) {
-    val strings = LocalStudioStrings.current
-    val isGenerating = generationState is GenerationUiState.Thinking ||
-        generationState is GenerationUiState.Streaming
-    var attachMenuExpanded by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
-    val detectedVariables = remember(promptInput, systemInstruction) {
-        PromptVariableUtils.extractVariables(promptInput, systemInstruction)
-    }
-
-    val composerAurora = rememberGeminiAuroraBrush(active = false, alpha = if (isGenerating) 0.72f else 0.16f)
-    val composerShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-
-    Box(modifier = Modifier.fillMaxWidth().clip(composerShape)) {
-        StudioFrostedChromeBackdrop(
-            enabled = ambientBlurEnabled,
-            baseColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            style = FrostedSurfaceStyle.SHEET_SURFACE,
-            shape = composerShape,
-            modifier = Modifier.matchParentSize()
-        )
-        Surface(
-            shape = composerShape,
-            color = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = if (isGenerating) {
-                BorderStroke(1.dp, composerAurora)
-            } else {
-                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 920.dp)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                AnimatedVisibility(
-                    visible = runMode == StudioRunMode.IMAGE_GEN,
-                    enter = StudioMotion.panelExpandTransition,
-                    exit = StudioMotion.panelCollapseTransition
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StudioImageStylePreset.entries.forEach { preset ->
-                            PixelPlayStadiumFilterPill(
-                                selected = imageStylePreset == preset,
-                                label = strings.imageStyleLabel(preset),
-                                onClick = {
-                                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelectImageStyle(preset)
-                                },
-                                modifier = Modifier.testTag("image_style_${preset.name.lowercase()}")
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = detectedVariables.isNotEmpty(),
-                    enter = StudioMotion.panelExpandTransition,
-                    exit = StudioMotion.panelCollapseTransition
-                ) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(detectedVariables, key = { it }) { varName ->
-                            OutlinedTextField(
-                                value = promptVariables[varName].orEmpty(),
-                                onValueChange = { onUpdatePromptVariable(varName, it) },
-                                label = { Text("{{$varName}}") },
-                                singleLine = true,
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier
-                                    .widthIn(min = 132.dp, max = 210.dp)
-                                    .testTag("prompt_var_$varName")
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = pendingAttachments.isNotEmpty(),
-                    enter = StudioMotion.panelExpandTransition,
-                    exit = StudioMotion.panelCollapseTransition
-                ) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(pendingAttachments, key = { it.id }) { attachment ->
-                            if (attachment.kind == AttachmentKind.IMAGE) {
-                                PendingImageThumbnailChip(
-                                    attachment = attachment,
-                                    onClick = { bmp ->
-                                        onOpenPendingImage(
-                                            FullscreenImagePayload(
-                                                bitmap = bmp,
-                                                sourceFile = null,
-                                                title = attachment.name
-                                            )
-                                        )
-                                    },
-                                    onRemove = { onRemoveAttachment(attachment.id) }
-                                )
-                            } else {
-                                val icon = when (attachment.kind) {
-                                    AttachmentKind.IMAGE -> Icons.Outlined.Image
-                                    AttachmentKind.DOCUMENT -> Icons.Outlined.Description
-                                    AttachmentKind.AUDIO -> Icons.Outlined.AudioFile
-                                }
-                                InputChip(
-                                    selected = true,
-                                    onClick = { onRemoveAttachment(attachment.id) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = "${attachment.name} (${formatFileSize(attachment.sizeBytes)})",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 170.dp)
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Close,
-                                            contentDescription = "Удалить вложение",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = isDictatingSpeech,
-                    enter = StudioMotion.panelExpandTransition,
-                    exit = StudioMotion.panelCollapseTransition
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AnimatedVoiceEqualizerBars(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    barCount = 4,
-                                    maxHeight = 16.dp
-                                )
-                                Text(
-                                    text = "Слушаю речь (${dictationLanguage.shortBadge})…",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Surface(
-                                    shape = ExpressiveShapes.Pill,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .expressivePress(pressedScale = 0.92f)
-                                        .clip(ExpressiveShapes.Pill)
-                                        .clickable(onClick = onCycleDictationLanguage)
-                                        .testTag("dictation_lang_button")
-                                ) {
-                                    Text(
-                                        text = dictationLanguage.shortBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                                TextButton(onClick = onToggleDictation) {
-                                    Text("Стоп")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Unified composer pill row (+, Mic, borderless input, Send)
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(
-                            width = if (isDictatingSpeech) 1.dp else 0.5.dp,
-                            color = if (isDictatingSpeech) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                            }
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(0.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                        ) {
-                            Box {
-                                val plusRotation by animateFloatAsState(
-                                    targetValue = if (attachMenuExpanded) 45f else 0f,
-                                    animationSpec = StudioMotion.snappySpring(),
-                                    label = "plusAttachRotation"
-                                )
-                                ExpressiveMorphIconButton(
-                                    onClick = { attachMenuExpanded = true },
-                                    selected = attachMenuExpanded,
-                                    enabled = !isGenerating,
-                                    visualSize = 36.dp,
-                                    restingRadius = 18.dp,
-                                    selectedRadius = 12.dp,
-                                    modifier = Modifier.testTag("attach_media_button")
-                                ) { tint ->
-                                    Icon(
-                                        imageVector = Icons.Outlined.Add,
-                                        contentDescription = "Прикрепить камеру, фото, документ или аудио",
-                                        tint = tint,
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .graphicsLayer { rotationZ = plusRotation }
-                                    )
-                                }
-
-                                DropdownMenu(
-                                    expanded = attachMenuExpanded,
-                                    onDismissRequest = { attachMenuExpanded = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(strings.attachCamera) },
-                                        leadingIcon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null) },
-                                        onClick = {
-                                            attachMenuExpanded = false
-                                            onTakePhoto()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(strings.attachPhoto) },
-                                        leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
-                                        onClick = {
-                                            attachMenuExpanded = false
-                                            onPickPhoto()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(strings.attachFile) },
-                                        leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
-                                        onClick = {
-                                            attachMenuExpanded = false
-                                            onPickDocument()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(strings.attachAudio) },
-                                        leadingIcon = { Icon(Icons.Outlined.AudioFile, contentDescription = null) },
-                                        onClick = {
-                                            attachMenuExpanded = false
-                                            onPickAudio()
-                                        }
-                                    )
-                                }
-                            }
-
-                            val placeholderText = when (runMode) {
-                                StudioRunMode.CHAT -> strings.promptHintChat
-                                StudioRunMode.APP_BUILDER -> strings.promptHintAppBuilder(appPlatform.label)
-                                StudioRunMode.COMPARE -> strings.promptHintCompare
-                                StudioRunMode.STRUCTURED_JSON -> strings.promptHintJson
-                                StudioRunMode.IMAGE_GEN -> strings.promptHintImage
-                            }
-
-                            OutlinedTextField(
-                                value = promptInput,
-                                onValueChange = onPromptChange,
-                                placeholder = {
-                                    Text(
-                                        text = placeholderText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                maxLines = 5,
-                                shape = RoundedCornerShape(24.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedBorderColor = Color.Transparent,
-                                    unfocusedBorderColor = Color.Transparent,
-                                    disabledBorderColor = Color.Transparent
-                                ),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                                keyboardActions = KeyboardActions(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("prompt_input")
-                            )
-
-                            ExpressiveMorphIconButton(
-                                onClick = onToggleDictation,
-                                selected = isDictatingSpeech,
-                                enabled = !isGenerating,
-                                visualSize = 36.dp,
-                                restingRadius = 18.dp,
-                                selectedRadius = 12.dp,
-                                modifier = Modifier.testTag("dictate_speech_button")
-                            ) { tint ->
-                                AnimatedContent(
-                                    targetState = isDictatingSpeech,
-                                    transitionSpec = {
-                                        (fadeIn() + scaleIn(initialScale = 0.78f, animationSpec = StudioMotion.snappySpring()))
-                                            .togetherWith(fadeOut() + scaleOut(targetScale = 0.78f))
-                                    },
-                                    label = "micMorph"
-                                ) { dictating ->
-                                    Icon(
-                                        imageVector = if (dictating) Icons.Outlined.Stop else Icons.Outlined.Mic,
-                                        contentDescription = "${if (dictating) strings.dictateStop else strings.dictateStart} (${dictationLanguage.displayLabel})",
-                                        tint = tint,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    val canSend = promptInput.isNotBlank() || pendingAttachments.isNotEmpty()
-                    val sendCornerRadius by animateDpAsState(
-                        targetValue = when {
-                            isGenerating -> 14.dp
-                            canSend -> 24.dp
-                            else -> 16.dp
-                        },
-                        animationSpec = StudioMotion.snappySpring(),
-                        label = "sendCornerMorph"
-                    )
-                    val sendBg by animateColorAsState(
-                        targetValue = when {
-                            isGenerating -> MaterialTheme.colorScheme.errorContainer
-                            canSend -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        label = "sendBgAnim"
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(sendCornerRadius),
-                        color = sendBg,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (isGenerating) onStop() else onSend()
-                            },
-                            enabled = isGenerating || canSend,
-                            modifier = Modifier.testTag("send_prompt_button")
-                        ) {
-                            AnimatedContent(
-                                targetState = isGenerating,
-                                transitionSpec = {
-                                    (fadeIn() + scaleIn(initialScale = 0.68f, animationSpec = StudioMotion.snappySpring()))
-                                        .togetherWith(fadeOut() + scaleOut(targetScale = 0.68f))
-                                },
-                                label = "sendStopMorph"
-                            ) { generating ->
-                                Icon(
-                                    imageVector = if (generating) {
-                                        Icons.Outlined.Stop
-                                    } else {
-                                        Icons.AutoMirrored.Outlined.Send
-                                    },
-                                    contentDescription = if (generating) strings.stopGeneration else strings.sendPrompt,
-                                    tint = when {
-                                        generating -> MaterialTheme.colorScheme.onErrorContainer
-                                        canSend -> MaterialTheme.colorScheme.onPrimary
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Composer utility footer: AI Prompt Enhancer, Undo, Clear, Live Token Counter
-                val showFooter = promptInput.isNotBlank() ||
-                    pendingAttachments.isNotEmpty() ||
-                    promptTokenCount != null ||
-                    canUndoPromptEnhance
-                if (showFooter) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (promptInput.isNotBlank()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !isEnhancingPrompt && !isGenerating) {
-                                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onEnhancePrompt()
-                                    }
-                                    .testTag("enhance_prompt_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    if (isEnhancingPrompt) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(12.dp),
-                                            strokeWidth = 1.5.dp
-                                        )
-                                        Text(
-                                            text = strings.improvePrompt,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Outlined.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = strings.improvePrompt,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (canUndoPromptEnhance) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .clickable { onUndoEnhancePrompt() }
-                                    .testTag("undo_enhance_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.Undo,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = strings.undoImprovePrompt,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                        if (promptInput.isNotBlank()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .clickable { onPromptChange("") }
-                                    .testTag("clear_prompt_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = strings.clearPrompt,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                        if (runMode != StudioRunMode.IMAGE_GEN && (promptInput.isNotBlank() || pendingAttachments.isNotEmpty() || promptTokenCount != null)) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .expressivePress(enabled = !isCountingTokens && !isGenerating, pressedScale = 0.92f)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !isCountingTokens && !isGenerating) { onCountTokens() }
-                                    .testTag("count_tokens_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (isCountingTokens) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(12.dp),
-                                            strokeWidth = 1.5.dp
-                                        )
-                                        Text(
-                                            text = strings.tokensCountBtn,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    } else {
-                                        Text(
-                                            text = if (promptTokenCount != null) {
-                                                strings.tokensCountValue(promptTokenCount)
-                                            } else {
-                                                strings.tokensCountBtn
-                                            },
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        }
-    }
-}
-
-@Composable
-private fun PixelPlayStadiumFilterPill(
+internal fun PixelPlayStadiumFilterPill(
     selected: Boolean,
     label: String,
     icon: ImageVector? = null,
@@ -3089,79 +2525,7 @@ private fun PixelPlayStadiumFilterPill(
     }
 }
 
-@Composable
-private fun PendingImageThumbnailChip(
-    attachment: PendingAttachment,
-    onClick: (Bitmap) -> Unit,
-    onRemove: () -> Unit
-) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = attachment.id) {
-        value = withContext(Dispatchers.IO) {
-            LocalMediaCache.decodeSampledBitmapFromBytes(attachment.bytes, maxDimension = 256)
-        }
-    }
 
-    Box(modifier = Modifier.size(84.dp)) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 12.dp, end = 12.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .clickable(enabled = bitmap != null) {
-                    bitmap?.let(onClick)
-                }
-        ) {
-            val bmp = bitmap
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = attachment.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .studioShimmer(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Image,
-                        contentDescription = attachment.name,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .minimumInteractiveComponentSize()
-                .clickable(onClick = onRemove)
-                .testTag("remove_pending_image_${attachment.id}"),
-            contentAlignment = Alignment.TopEnd
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                modifier = Modifier
-                    .padding(2.dp)
-                    .size(22.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Удалить изображение",
-                    tint = Color.White,
-                    modifier = Modifier.padding(3.dp)
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun StudioTabletNavigationRail(

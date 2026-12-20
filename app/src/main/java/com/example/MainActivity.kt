@@ -54,15 +54,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AppRootThemePreferences
 import com.example.data.GeminiStudioRepository
 import com.example.data.StudioCloudRepository
-import com.example.data.StudioUserPreferences
 import com.example.data.ThemePreferencesRepository
 import com.example.model.AppLanguage
 import com.example.security.configureAppCheck
+import com.example.security.configureAppCheckAsync
+import com.example.security.hasDebugAppCheckIntentExtra
 import com.example.ui.AuthScreen
 import com.example.ui.StudioViewModel
 import com.example.ui.StudioWorkspaceScreen
@@ -81,8 +84,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure App Check with launch intent before UI, ViewModels, or Firebase calls.
-        configureAppCheck(this, intent)
+        // Run App Check setup off the main thread so the first frame renders instantaneously.
+        if (hasDebugAppCheckIntentExtra(intent)) {
+            configureAppCheck(this, intent)
+        } else {
+            val appContext = applicationContext
+            val launchIntent = intent
+            lifecycleScope.launch {
+                configureAppCheckAsync(appContext, launchIntent)
+            }
+        }
 
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -94,19 +105,19 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
             val themeRepo = remember(context) { ThemePreferencesRepository(context.applicationContext) }
-            val userPrefs by themeRepo.userPreferences.collectAsStateWithLifecycle(initialValue = StudioUserPreferences())
-            val strings = remember(userPrefs.appLanguage) { studioStringsFor(userPrefs.appLanguage) }
+            val rootPrefs by themeRepo.rootThemePreferences.collectAsStateWithLifecycle(initialValue = AppRootThemePreferences())
+            val strings = remember(rootPrefs.appLanguage) { studioStringsFor(rootPrefs.appLanguage) }
 
             CompositionLocalProvider(LocalStudioStrings provides strings) {
                 AIStudioTheme(
-                    themeMode = userPrefs.themeMode,
-                    dynamicColor = userPrefs.dynamicColorsEnabled
+                    themeMode = rootPrefs.themeMode,
+                    dynamicColor = rootPrefs.dynamicColorsEnabled
                 ) {
                     AppContent(
                         themeRepo = themeRepo,
-                        themeMode = userPrefs.themeMode,
-                        appLanguage = userPrefs.appLanguage,
-                        blurEnabled = userPrefs.ambientBlurEnabled,
+                        themeMode = rootPrefs.themeMode,
+                        appLanguage = rootPrefs.appLanguage,
+                        blurEnabled = rootPrefs.ambientBlurEnabled,
                         onSelectLanguage = { lang ->
                             scope.launch { themeRepo.setAppLanguage(lang) }
                         },

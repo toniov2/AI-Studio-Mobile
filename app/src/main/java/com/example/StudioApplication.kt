@@ -55,7 +55,7 @@ class StudioApplication : Application(), ImageLoaderFactory {
 
     override fun onLowMemory() {
         super.onLowMemory()
-        LocalMediaCache.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        LocalMediaCache.evictAll()
         coilImageLoader?.memoryCache?.clear()
     }
 }

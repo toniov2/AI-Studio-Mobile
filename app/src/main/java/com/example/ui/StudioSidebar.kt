@@ -112,6 +112,7 @@ fun StudioSidebar(
     onRetryCloudSync: () -> Unit = {},
     onOpenBetaProfile: () -> Unit = {},
     blurEnabled: Boolean = true,
+    isVisible: Boolean = true,
     onNotify: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -146,7 +147,12 @@ fun StudioSidebar(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .size(36.dp)
-                        .floatingDrift(amplitudeDp = 2f, durationMs = 3600, rotationAmplitudeDeg = 2f)
+                        .floatingDrift(
+                            amplitudeDp = 2f,
+                            durationMs = 3600,
+                            rotationAmplitudeDeg = 2f,
+                            enabled = isVisible
+                        )
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_studio_mark),
@@ -395,13 +401,21 @@ fun StudioSidebar(
                         }
                         is CloudUiState.Success -> {
                             val filtered = remember(sessionsState.data, searchQuery, pinnedSessionIds, showPinnedOnly) {
-                                val q = searchQuery.trim().lowercase()
-                                sessionsState.data
-                                    .filter { session ->
+                                val q = searchQuery.trim()
+                                val hasPins = pinnedSessionIds.isNotEmpty()
+                                val base = if (q.isEmpty() && !showPinnedOnly) {
+                                    sessionsState.data
+                                } else {
+                                    sessionsState.data.filter { session ->
                                         (!showPinnedOnly || session.id in pinnedSessionIds) &&
-                                            (q.isEmpty() || session.title.lowercase().contains(q))
+                                            (q.isEmpty() || session.title.contains(q, ignoreCase = true))
                                     }
-                                    .sortedByDescending { it.id in pinnedSessionIds }
+                                }
+                                if (hasPins) {
+                                    base.sortedByDescending { it.id in pinnedSessionIds }
+                                } else {
+                                    base
+                                }
                             }
                             if (filtered.isEmpty()) {
                                 Box(
@@ -434,7 +448,7 @@ fun StudioSidebar(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    item(key = "sessions_summary") {
+                                    item(key = "sessions_summary", contentType = "summary") {
                                         Text(
                                             text = strings.syncedChatsCount(filtered.size),
                                             style = MaterialTheme.typography.labelSmall,
@@ -442,7 +456,11 @@ fun StudioSidebar(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
-                                    items(filtered, key = { it.id }) { session ->
+                                    items(
+                                        items = filtered,
+                                        key = { it.id },
+                                        contentType = { "session_row" }
+                                    ) { session ->
                                         SessionRowItem(
                                             session = session,
                                             selected = session.id == activeSessionId,
@@ -463,7 +481,7 @@ fun StudioSidebar(
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        item(key = "header_builtin") {
+                        item(key = "header_builtin", contentType = "header") {
                             Text(
                                 text = strings.builtinPresetsCount(BUILTIN_QUICK_PRESETS.size),
                                 style = MaterialTheme.typography.labelLarge,
@@ -471,17 +489,22 @@ fun StudioSidebar(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
                             )
                         }
-                        items(BUILTIN_QUICK_PRESETS, key = { it.id }) { preset ->
+                        items(
+                            items = BUILTIN_QUICK_PRESETS,
+                            key = { it.id },
+                            contentType = { "preset_card" }
+                        ) { preset ->
                             PresetCardItem(
                                 preset = preset,
                                 isBuiltIn = true,
                                 blurEnabled = blurEnabled,
+                                animateBadge = isVisible,
                                 onClick = { onSelectPreset(preset) },
                                 onDelete = {}
                             )
                         }
 
-                        item(key = "header_cloud") {
+                        item(key = "header_cloud", contentType = "header") {
                             Text(
                                 text = strings.savedPresetsCount(userPresets.size),
                                 style = MaterialTheme.typography.labelLarge,
@@ -531,11 +554,16 @@ fun StudioSidebar(
                                         )
                                     }
                                 } else {
-                                    items(userPresets, key = { it.id }) { preset ->
+                                    items(
+                                        items = userPresets,
+                                        key = { it.id },
+                                        contentType = { "preset_card" }
+                                    ) { preset ->
                                         PresetCardItem(
                                             preset = preset,
                                             isBuiltIn = false,
                                             blurEnabled = blurEnabled,
+                                            animateBadge = isVisible,
                                             onClick = { onSelectPreset(preset) },
                                             onDelete = { onDeletePreset(preset) }
                                         )
@@ -577,7 +605,7 @@ fun StudioSidebar(
                             contentPadding = PaddingValues(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            item(key = "bookmarks_count") {
+                            item(key = "bookmarks_count", contentType = "summary") {
                                 Text(
                                     text = strings.savedBookmarksCount(bookmarkedReplies.size),
                                     style = MaterialTheme.typography.labelLarge,
@@ -585,7 +613,11 @@ fun StudioSidebar(
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
                             }
-                            items(bookmarkedReplies, key = { it.id }) { item ->
+                            items(
+                                items = bookmarkedReplies,
+                                key = { it.id },
+                                contentType = { "bookmark_card" }
+                            ) { item ->
                                 Surface(
                                     onClick = { onInsertBookmarkToPrompt(item) },
                                     color = Color.Transparent,
@@ -723,7 +755,7 @@ fun StudioSidebar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    ExpressiveBetaBadge(label = strings.betaNoticeChip)
+                    ExpressiveBetaBadge(label = strings.betaNoticeChip, animate = isVisible)
                 }
             }
         }
@@ -851,6 +883,7 @@ private fun PresetCardItem(
     preset: PromptPreset,
     isBuiltIn: Boolean,
     blurEnabled: Boolean,
+    animateBadge: Boolean = true,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -885,7 +918,7 @@ private fun PresetCardItem(
                         MaterialTheme.colorScheme.tertiaryContainer
                     },
                     size = 36.dp,
-                    animateRotation = true,
+                    animateRotation = animateBadge,
                     rotationDegreesAmplitude = 5f
                 ) {
                     Icon(

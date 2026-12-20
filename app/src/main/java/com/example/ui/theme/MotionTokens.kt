@@ -84,12 +84,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import com.example.perf.DevicePerformanceProfile
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -713,15 +716,14 @@ fun StudioAmbientBlurBackdrop(
     val topColor = if (isDark) Color.Black else Color(0xFFF9FAFC)
     val midColor = if (isDark) Color(0xFF040507) else Color(0xFFF2F5FA)
     val bottomColor = if (isDark) Color.Black else Color(0xFFF7F9FC)
+    val bgBrush = remember(topColor, midColor, bottomColor) {
+        Brush.verticalGradient(colors = listOf(topColor, midColor, bottomColor))
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(topColor, midColor, bottomColor)
-                )
-            )
+            .background(bgBrush)
     )
 }
 
@@ -746,18 +748,17 @@ fun StudioKineticShapesBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
+            .drawWithCache {
+                val pColor = primary.copy(alpha = baseAlpha)
+                val tColor = tertiary.copy(alpha = baseAlpha * 0.85f)
                 val r1 = size.minDimension * 0.28f
-                drawCircle(
-                    color = primary.copy(alpha = baseAlpha),
-                    radius = r1,
-                    center = Offset(size.width * 0.92f, size.height * 0.08f)
-                )
-                drawCircle(
-                    color = tertiary.copy(alpha = baseAlpha * 0.85f),
-                    radius = size.minDimension * 0.24f,
-                    center = Offset(size.width * 0.08f, size.height * 0.88f)
-                )
+                val r2 = size.minDimension * 0.24f
+                val c1 = Offset(size.width * 0.92f, size.height * 0.08f)
+                val c2 = Offset(size.width * 0.08f, size.height * 0.88f)
+                onDrawBehind {
+                    drawCircle(color = pColor, radius = r1, center = c1)
+                    drawCircle(color = tColor, radius = r2, center = c2)
+                }
             }
     )
 }
@@ -822,13 +823,14 @@ fun StudioFrostedChromeBackdrop(
             .fillMaxSize()
             .clip(shape)
             .background(surfaceBase)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(edgeHighlight, Color.Transparent),
-                        endY = size.height * 0.45f
-                    )
+            .drawWithCache {
+                val highlightBrush = Brush.verticalGradient(
+                    colors = listOf(edgeHighlight, Color.Transparent),
+                    endY = (size.height * 0.45f).coerceAtLeast(1f)
                 )
+                onDrawBehind {
+                    drawRect(brush = highlightBrush)
+                }
             }
     )
 }
@@ -849,27 +851,32 @@ fun Modifier.studioShimmer(
     val resolvedHighlight = highlightColor ?: MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
     val transition = rememberInfiniteTransition(label = "studioShimmer")
     val phaseState = transition.animateFloat(
-        initialValue = -0.6f,
-        targetValue = 1.6f,
+        initialValue = -1f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmerOffset"
     )
-    return@composed this.drawBehind {
-        val p = phaseState.value
+    val shimmerColors = remember(resolvedBase, resolvedHighlight) {
+        listOf(resolvedBase, resolvedHighlight, resolvedBase)
+    }
+    return@composed this.drawWithCache {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        val startX = (p - 0.45f) * w
-        val endX = (p + 0.45f) * w
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(resolvedBase, resolvedHighlight, resolvedBase),
-                start = Offset(startX, 0f),
-                end = Offset(endX, h)
-            )
+        val bandBrush = Brush.linearGradient(
+            colors = shimmerColors,
+            start = Offset(0f, 0f),
+            end = Offset(w * 0.9f, h)
         )
+        onDrawBehind {
+            drawRect(color = resolvedBase)
+            val translateX = phaseState.value * w
+            withTransform({ translate(left = translateX) }) {
+                drawRect(brush = bandBrush)
+            }
+        }
     }
 }
 
@@ -954,8 +961,10 @@ fun Modifier.floatingDrift(
     amplitudeDp: Float = 5f,
     durationMs: Int = 3800,
     phaseReverse: Boolean = false,
-    rotationAmplitudeDeg: Float = 2.5f
+    rotationAmplitudeDeg: Float = 2.5f,
+    enabled: Boolean = true
 ): Modifier = composed {
+    if (!enabled) return@composed this
     val transition = rememberInfiniteTransition(label = "floatingDrift")
     val progressState = transition.animateFloat(
         initialValue = if (phaseReverse) 1f else -1f,
@@ -983,7 +992,7 @@ fun ExpressiveStaggeredReveal(
     var visible by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!visible) {
-            delay((index.coerceAtMost(8) * 32L))
+            delay((index.coerceAtMost(4) * 18L))
             visible = true
         }
     }
@@ -1029,26 +1038,31 @@ fun rememberGeminiAuroraBrush(
 fun GeminiPulseDot(
     color: Color = MaterialTheme.colorScheme.tertiary,
     size: Dp = 8.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animate: Boolean = true
 ) {
-    val transition = rememberInfiniteTransition(label = "pulseDot")
-    val scaleState = transition.animateFloat(
-        initialValue = 0.80f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 880, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    val scaleState = if (animate) {
+        val transition = rememberInfiniteTransition(label = "pulseDot")
+        transition.animateFloat(
+            initialValue = 0.80f,
+            targetValue = 1.24f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 880, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseScale"
+        )
+    } else {
+        null
+    }
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer {
-                val s = scaleState.value
+                val s = scaleState?.value ?: 1f
                 scaleX = s
                 scaleY = s
-                alpha = (s - 0.80f) / 0.44f * 0.42f + 0.58f
+                alpha = if (scaleState != null) (s - 0.80f) / 0.44f * 0.42f + 0.58f else 0.9f
             }
             .clip(CircleShape)
             .background(color)
@@ -1063,7 +1077,7 @@ fun AnimatedVoiceEqualizerBars(
     modifier: Modifier = Modifier
 ) {
     val transition = rememberInfiniteTransition(label = "voiceEqualizer")
-    val phase1 by transition.animateFloat(
+    val phase1 = transition.animateFloat(
         initialValue = 0.25f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1072,7 +1086,7 @@ fun AnimatedVoiceEqualizerBars(
         ),
         label = "eq1"
     )
-    val phase2 by transition.animateFloat(
+    val phase2 = transition.animateFloat(
         initialValue = 1f,
         targetValue = 0.30f,
         animationSpec = infiniteRepeatable(
@@ -1081,7 +1095,7 @@ fun AnimatedVoiceEqualizerBars(
         ),
         label = "eq2"
     )
-    val phase3 by transition.animateFloat(
+    val phase3 = transition.animateFloat(
         initialValue = 0.4f,
         targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
@@ -1097,7 +1111,7 @@ fun AnimatedVoiceEqualizerBars(
         horizontalArrangement = Arrangement.spacedBy(2.5.dp)
     ) {
         for (i in 0 until barCount) {
-            val hFraction = when (i % 3) {
+            val phaseState = when (i % 3) {
                 0 -> phase1
                 1 -> phase2
                 else -> phase3
@@ -1105,7 +1119,10 @@ fun AnimatedVoiceEqualizerBars(
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .fillMaxHeight(hFraction.coerceIn(0.2f, 1f))
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleY = phaseState.value.coerceIn(0.2f, 1f)
+                    }
                     .clip(CircleShape)
                     .background(color)
             )
@@ -1210,7 +1227,8 @@ fun ExpressiveBetaBadge(
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f),
     contentColor: Color = MaterialTheme.colorScheme.onTertiaryContainer,
-    dotColor: Color = GeminiEmerald
+    dotColor: Color = GeminiEmerald,
+    animate: Boolean = true
 ) {
     val content: @Composable () -> Unit = {
         Row(
@@ -1218,7 +1236,7 @@ fun ExpressiveBetaBadge(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            GeminiPulseDot(color = dotColor, size = 6.dp)
+            GeminiPulseDot(color = dotColor, size = 6.dp, animate = animate)
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -1335,7 +1353,7 @@ fun ExpressiveDialogSurface(
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                     ),
                     tonalElevation = 0.dp,
-                    shadowElevation = 6.dp,
+                    shadowElevation = if (DevicePerformanceProfile.isLegacyOrLowRam) 2.dp else 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = maxWidth)

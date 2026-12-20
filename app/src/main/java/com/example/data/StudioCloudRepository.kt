@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -56,6 +57,19 @@ class StudioCloudRepository(
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                 }
+                .distinctUntilChanged { old, new ->
+                    old.size == new.size && old.indices.all { i ->
+                        val a = old[i]
+                        val b = new[i]
+                        a.id == b.id &&
+                            a.title == b.title &&
+                            a.modelName == b.modelName &&
+                            a.messageCount == b.messageCount &&
+                            a.systemInstruction == b.systemInstruction &&
+                            a.temperature == b.temperature &&
+                            a.thinkingLevel == b.thinkingLevel
+                    }
+                }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -85,6 +99,17 @@ class StudioCloudRepository(
                         ChatMessage::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
+                }
+                .distinctUntilChanged { old, new ->
+                    old.size == new.size && old.indices.all { i ->
+                        val a = old[i]
+                        val b = new[i]
+                        a.id == b.id &&
+                            a.role == b.role &&
+                            a.text == b.text &&
+                            a.modelUsed == b.modelUsed &&
+                            a.attachments == b.attachments
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -141,6 +166,19 @@ class StudioCloudRepository(
                         PromptPreset::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
+                }
+                .distinctUntilChanged { old, new ->
+                    old.size == new.size && old.indices.all { i ->
+                        val a = old[i]
+                        val b = new[i]
+                        a.id == b.id &&
+                            a.title == b.title &&
+                            a.description == b.description &&
+                            a.systemInstruction == b.systemInstruction &&
+                            a.starterPrompt == b.starterPrompt &&
+                            a.modelName == b.modelName &&
+                            a.temperature == b.temperature
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }

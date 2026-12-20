@@ -80,27 +80,36 @@ object ExpressiveShapes {
 }
 
 private class SuperellipseShape(
-    private val exponent: Float = 3.2f
+    exponent: Float = 3.2f
 ) : Shape {
+    private val steps = 40
+    private val unitX = FloatArray(steps)
+    private val unitY = FloatArray(steps)
+
+    init {
+        val invExp = 2f / exponent
+        for (i in 0 until steps) {
+            val theta = (2.0 * PI * i) / steps
+            val cosT = cos(theta).toFloat()
+            val sinT = sin(theta).toFloat()
+            unitX[i] = sign(cosT) * abs(cosT).pow(invExp)
+            unitY[i] = sign(sinT) * abs(sinT).pow(invExp)
+        }
+    }
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
         val path = Path()
-        val rx = size.width / 2f
-        val ry = size.height / 2f
+        val rx = size.width * 0.5f
+        val ry = size.height * 0.5f
         if (rx <= 0f || ry <= 0f) return Outline.Generic(path)
 
-        val steps = 48
-        val invExp = 2f / exponent
-        for (i in 0 until steps) {
-            val theta = (2.0 * PI * i) / steps
-            val cosT = cos(theta).toFloat()
-            val sinT = sin(theta).toFloat()
-            val x = rx + rx * sign(cosT) * abs(cosT).pow(invExp)
-            val y = ry + ry * sign(sinT) * abs(sinT).pow(invExp)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        path.moveTo(rx + rx * unitX[0], ry + ry * unitY[0])
+        for (i in 1 until steps) {
+            path.lineTo(rx + rx * unitX[i], ry + ry * unitY[i])
         }
         path.close()
         return Outline.Generic(path)
@@ -108,28 +117,38 @@ private class SuperellipseShape(
 }
 
 private class PolarHarmonicShape(
-    private val lobes: Int,
+    lobes: Int,
     private val depth: Float,
-    private val phaseRad: Double = 0.0
+    phaseRad: Double = 0.0
 ) : Shape {
+    private val steps = 56
+    private val scale = 1f - depth
+    private val unitX = FloatArray(steps)
+    private val unitY = FloatArray(steps)
+
+    init {
+        for (i in 0 until steps) {
+            val theta = (2.0 * PI * i) / steps
+            val r = scale * (1f + depth * cos(lobes * theta + phaseRad).toFloat())
+            unitX[i] = r * cos(theta).toFloat()
+            unitY[i] = r * sin(theta).toFloat()
+        }
+    }
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
         val path = Path()
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val baseRadius = min(cx, cy) * (1f - depth)
-        if (baseRadius <= 0f) return Outline.Generic(path)
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val radius = min(cx, cy)
+        if (radius <= 0f) return Outline.Generic(path)
 
-        val steps = 64
-        for (i in 0 until steps) {
-            val theta = (2.0 * PI * i) / steps
-            val r = baseRadius * (1f + depth * cos(lobes * theta + phaseRad).toFloat())
-            val x = cx + r * cos(theta).toFloat()
-            val y = cy + r * sin(theta).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        path.moveTo(cx + radius * unitX[0], cy + radius * unitY[0])
+        for (i in 1 until steps) {
+            path.lineTo(cx + radius * unitX[i], cy + radius * unitY[i])
         }
         path.close()
         return Outline.Generic(path)
@@ -137,29 +156,39 @@ private class PolarHarmonicShape(
 }
 
 private class PinwheelShape(
-    private val blades: Int = 4,
+    blades: Int = 4,
     private val depth: Float = 0.16f,
-    private val twistRad: Double = 0.55
+    twistRad: Double = 0.55
 ) : Shape {
+    private val steps = 56
+    private val scale = 1f - depth
+    private val unitX = FloatArray(steps)
+    private val unitY = FloatArray(steps)
+
+    init {
+        for (i in 0 until steps) {
+            val theta = (2.0 * PI * i) / steps
+            val wave = cos(blades * theta + twistRad * sin(blades * theta))
+            val r = scale * (1f + depth * wave.toFloat())
+            unitX[i] = r * cos(theta).toFloat()
+            unitY[i] = r * sin(theta).toFloat()
+        }
+    }
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
         val path = Path()
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val baseRadius = min(cx, cy) * (1f - depth)
-        if (baseRadius <= 0f) return Outline.Generic(path)
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val radius = min(cx, cy)
+        if (radius <= 0f) return Outline.Generic(path)
 
-        val steps = 64
-        for (i in 0 until steps) {
-            val theta = (2.0 * PI * i) / steps
-            val wave = cos(blades * theta + twistRad * sin(blades * theta))
-            val r = baseRadius * (1f + depth * wave.toFloat())
-            val x = cx + r * cos(theta).toFloat()
-            val y = cy + r * sin(theta).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        path.moveTo(cx + radius * unitX[0], cy + radius * unitY[0])
+        for (i in 1 until steps) {
+            path.lineTo(cx + radius * unitX[i], cy + radius * unitY[i])
         }
         path.close()
         return Outline.Generic(path)

@@ -108,16 +108,29 @@ class SpeechDictationController(private val context: Context) {
     }
 }
 
-class StudioTtsController(context: Context) {
+class StudioTtsController(private val context: Context) {
+    private data class PendingSpeak(
+        val messageId: String,
+        val rawText: String,
+        val speechRate: Float,
+        val preferredLanguageTag: String?,
+        val codeBlockOmittedPhrase: String
+    )
+
     private val _speakingMessageId = MutableStateFlow<String?>(null)
     val speakingMessageId: StateFlow<String?> = _speakingMessageId.asStateFlow()
 
     private var isReady = false
+    private var isInitializing = false
     private var tts: TextToSpeech? = null
+    private var pendingSpeak: PendingSpeak? = null
 
-    init {
+    private fun ensureInitialized() {
+        if (tts != null || isInitializing) return
+        isInitializing = true
         tts = try {
             TextToSpeech(context.applicationContext) { status ->
+                isInitializing = false
                 isReady = (status == TextToSpeech.SUCCESS)
                 if (isReady) {
                     try {
@@ -144,10 +157,20 @@ class StudioTtsController(context: Context) {
                         })
                     } catch (_: Throwable) {
                     }
+                    val queued = pendingSpeak
+                    pendingSpeak = null
+                    if (queued != null) {
+                        speakInternal(queued)
+                    }
+                } else {
+                    pendingSpeak = null
+                    _speakingMessageId.value = null
                 }
             }
         } catch (_: Throwable) {
+            isInitializing = false
             isReady = false
+            pendingSpeak = null
             null
         }
     }
@@ -159,21 +182,49 @@ class StudioTtsController(context: Context) {
         preferredLanguageTag: String? = null,
         codeBlockOmittedPhrase: String = " Блок кода опущен. "
     ): Result<Unit> {
-        val engine = tts ?: return Result.failure(IllegalStateException("TTS is not initialized."))
-        if (!isReady) {
-            return Result.failure(IllegalStateException("Speech synthesizer is still loading."))
-        }
         if (_speakingMessageId.value == messageId) {
             stop()
             return Result.success(Unit)
         }
 
-        val cleanText = cleanMarkdownForSpeech(rawText, codeBlockOmittedPhrase)
+        val request = PendingSpeak(
+            messageId = messageId,
+            rawText = rawText,
+            speechRate = speechRate,
+            preferredLanguageTag = preferredLanguageTag,
+            codeBlockOmittedPhrase = codeBlockOmittedPhrase
+        )
+
+        if (!isReady) {
+            val cleanPreview = cleanMarkdownForSpeech(rawText, codeBlockOmittedPhrase)
+            if (cleanPreview.isBlank()) {
+                return Result.failure(IllegalStateException("No text to speak."))
+            }
+            pendingSpeak = request
+            _speakingMessageId.value = messageId
+            ensureInitialized()
+            return if (tts != null) {
+                Result.success(Unit)
+            } else {
+                pendingSpeak = null
+                _speakingMessageId.value = null
+                Result.failure(IllegalStateException("TTS is not initialized."))
+            }
+        }
+
+        return speakInternal(request)
+    }
+
+    private fun speakInternal(request: PendingSpeak): Result<Unit> {
+        val engine = tts ?: return Result.failure(IllegalStateException("TTS is not initialized."))
+        val cleanText = cleanMarkdownForSpeech(request.rawText, request.codeBlockOmittedPhrase)
         if (cleanText.isBlank()) {
+            _speakingMessageId.value = null
             return Result.failure(IllegalStateException("No text to speak."))
         }
 
         val hasCyrillic = cleanText.any { it in '\u0400'..'\u04FF' }
+        val preferredLanguageTag = request.preferredLanguageTag
         val targetLocale = when {
             !preferredLanguageTag.isNullOrBlank() && (hasCyrillic == (preferredLanguageTag.startsWith("ru") || preferredLanguageTag.startsWith("uk"))) ->
                 Locale.forLanguageTag(preferredLanguageTag)
@@ -186,13 +237,14 @@ class StudioTtsController(context: Context) {
             engine.language = Locale.getDefault()
         }
 
-        engine.setSpeechRate(speechRate.coerceIn(0.75f, 1.6f))
-        _speakingMessageId.value = messageId
-        engine.speak(cleanText.take(3800), TextToSpeech.QUEUE_FLUSH, null, messageId)
+        engine.setSpeechRate(request.speechRate.coerceIn(0.75f, 1.6f))
+        _speakingMessageId.value = request.messageId
+        engine.speak(cleanText.take(3800), TextToSpeech.QUEUE_FLUSH, null, request.messageId)
         return Result.success(Unit)
     }
 
     fun stop() {
+        pendingSpeak = null
         try {
             tts?.stop()
         } catch (_: Exception) {
@@ -202,6 +254,7 @@ class StudioTtsController(context: Context) {
     }
 
     fun shutdown() {
+        pendingSpeak = null
         try {
             tts?.stop()
             tts?.shutdown()
@@ -209,6 +262,7 @@ class StudioTtsController(context: Context) {
         } finally {
             tts = null
             isReady = false
+            isInitializing = false
             _speakingMessageId.value = null
         }
     }

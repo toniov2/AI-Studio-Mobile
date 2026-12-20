@@ -119,8 +119,9 @@ fun StudioMarkdownContent(
     isStreaming: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val syncBlocks = remember(markdown) {
-        if (markdown.length <= 2_500) parseMarkdownBlocks(markdown) else null
+    val syncParseLimit = if (com.example.perf.DevicePerformanceProfile.isLegacyOrLowRam) 900 else 2_500
+    val syncBlocks = remember(markdown, syncParseLimit) {
+        if (markdown.length <= syncParseLimit) parseMarkdownBlocks(markdown) else null
     }
     var cachedBlocks by remember {
         mutableStateOf(syncBlocks ?: emptyList())

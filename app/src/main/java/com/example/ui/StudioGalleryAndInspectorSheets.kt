@@ -229,7 +229,11 @@ fun MediaGallerySheet(
                         .fillMaxWidth()
                         .heightIn(max = 460.dp)
                 ) {
-                    items(items, key = { it.file.absolutePath }) { item ->
+                    items(
+                        items = items,
+                        key = { it.file.absolutePath },
+                        contentType = { "gallery_thumb" }
+                    ) { item ->
                         GalleryThumbCard(
                             item = item,
                             onTap = { bmp ->
@@ -306,7 +310,12 @@ private fun GalleryThumbCard(
         initialValue = GalleryThumbState.Loading,
         key1 = item.file.absolutePath
     ) {
-        val loaded = LocalMediaCache.loadThumbnailFromFile(item.file)
+        val maxDim = if (com.example.perf.DevicePerformanceProfile.isLegacyOrLowRam) {
+            256
+        } else {
+            com.example.perf.DevicePerformanceProfile.thumbnailMaxDimensionPx
+        }
+        val loaded = LocalMediaCache.loadThumbnailFromFile(item.file, maxDimension = maxDim)
         value = if (loaded != null) GalleryThumbState.Loaded(loaded) else GalleryThumbState.Failed
     }
 

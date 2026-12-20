@@ -256,6 +256,19 @@ class StudioViewModel(
     private val _messageTelemetry = MutableStateFlow<Map<String, MessageTelemetry>>(emptyMap())
     val messageTelemetry: StateFlow<Map<String, MessageTelemetry>> = _messageTelemetry.asStateFlow()
 
+    private fun recordMessageTelemetry(msgId: String, telemetry: MessageTelemetry) {
+        _messageTelemetry.update { current ->
+            if (current.size < 60 || msgId in current) {
+                current + (msgId to telemetry)
+            } else {
+                val trimmed = LinkedHashMap<String, MessageTelemetry>(60)
+                current.entries.drop(current.size - 59).forEach { (k, v) -> trimmed[k] = v }
+                trimmed[msgId] = telemetry
+                trimmed
+            }
+        }
+    }
+
     private val _promptTokenCount = MutableStateFlow<Int?>(null)
     val promptTokenCount: StateFlow<Int?> = _promptTokenCount.asStateFlow()
 
@@ -274,6 +287,7 @@ class StudioViewModel(
     val mediaCacheSizeBytes: StateFlow<Long> = _mediaCacheSizeBytes.asStateFlow()
 
     private var activeGenerationJob: Job? = null
+    private var lastSendAttemptMs: Long = 0L
     private var persistSettingsJob: Job? = null
     private val cloudRetryTrigger = MutableStateFlow(0)
     private var pendingCameraUri: Uri? = null
@@ -887,6 +901,7 @@ class StudioViewModel(
     fun stopGeneration() {
         activeGenerationJob?.cancel()
         activeGenerationJob = null
+        lastRetryableAttachments = emptyList()
         if (_generationState.value is GenerationUiState.Thinking ||
             _generationState.value is GenerationUiState.Streaming
         ) {
@@ -936,7 +951,8 @@ class StudioViewModel(
             sendPromptInternal(
                 historyOverride = messages,
                 promptOverride = lastRetryablePrompt,
-                attachmentsOverride = lastRetryableAttachments
+                attachmentsOverride = lastRetryableAttachments,
+                bypassDebounce = true
             )
         } else {
             _generationState.value = GenerationUiState.Idle
@@ -946,13 +962,20 @@ class StudioViewModel(
     private fun sendPromptInternal(
         historyOverride: List<ChatMessage>?,
         promptOverride: String?,
-        attachmentsOverride: List<PendingAttachment>?
+        attachmentsOverride: List<PendingAttachment>?,
+        bypassDebounce: Boolean = false
     ) {
         if (_generationState.value is GenerationUiState.Thinking ||
-            _generationState.value is GenerationUiState.Streaming
+            _generationState.value is GenerationUiState.Streaming ||
+            activeGenerationJob?.isActive == true
         ) {
             return
         }
+        val nowMs = System.currentTimeMillis()
+        if (!bypassDebounce && nowMs - lastSendAttemptMs < 550L) {
+            return
+        }
+        lastSendAttemptMs = nowMs
 
         stopVoiceDictation()
 
@@ -1037,7 +1060,9 @@ class StudioViewModel(
                             stylePreset = config.imageStylePreset,
                             negativeHint = config.imageNegativeHint
                         )
-                        prefsRepository.recordAiUsage(generated.modelUsed, generated.tokenUsage)
+                        viewModelScope.launch {
+                            prefsRepository.recordAiUsage(generated.modelUsed, generated.tokenUsage)
+                        }
                         val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                         val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
                             context = appContext,
@@ -1054,8 +1079,9 @@ class StudioViewModel(
                             attachments = listOf(imageMeta)
                         )
                         savedResult.onSuccess { msgId ->
-                            _messageTelemetry.value = _messageTelemetry.value + (
-                                msgId to MessageTelemetry(
+                            recordMessageTelemetry(
+                                msgId,
+                                MessageTelemetry(
                                     durationMs = generated.durationMs,
                                     tokenUsage = generated.tokenUsage
                                 )
@@ -1104,7 +1130,9 @@ class StudioViewModel(
                             }
                         }
 
-                        prefsRepository.recordAiUsage(usedModel, finalTelemetry.tokenUsage)
+                        viewModelScope.launch {
+                            prefsRepository.recordAiUsage(usedModel, finalTelemetry.tokenUsage)
+                        }
 
                         if (finalReply.isBlank()) {
                             _generationState.value = GenerationUiState.Error(
@@ -1122,7 +1150,7 @@ class StudioViewModel(
                             attachments = emptyList()
                         )
                         savedResult.onSuccess { msgId ->
-                            _messageTelemetry.value = _messageTelemetry.value + (msgId to finalTelemetry)
+                            recordMessageTelemetry(msgId, finalTelemetry)
                             if (prefs.autoSpeakReplies) {
                                 ttsController.toggleSpeak(msgId, finalReply, speechRate = prefs.ttsSpeed)
                             }
@@ -1250,7 +1278,7 @@ class StudioViewModel(
             )
             savedResult.onSuccess { msgId ->
                 candidate.telemetry?.let { tel ->
-                    _messageTelemetry.value = _messageTelemetry.value + (msgId to tel)
+                    recordMessageTelemetry(msgId, tel)
                 }
                 _compareState.value = null
                 _snackbarMessage.value = "Ответ ${candidate.model.shortBadge} сохранен в историю"
@@ -1277,16 +1305,19 @@ class StudioViewModel(
         viewModelScope.launch {
             val cachedAttachments = loadCachedAttachmentsForMessage(targetMessage)
             val preservedHistory = messages.subList(0, idx)
-            val toDelete = messages.subList(idx, messages.size)
-            for (msg in toDelete) {
-                if (msg.id.isNotBlank()) {
-                    cloudRepository.deleteMessage(currentUserId, sessionId, msg.id)
+            val toDelete = messages.subList(idx, messages.size).filter { it.id.isNotBlank() }
+            if (toDelete.isNotEmpty()) {
+                coroutineScope {
+                    toDelete.map { msg ->
+                        async { cloudRepository.deleteMessage(currentUserId, sessionId, msg.id) }
+                    }.awaitAll()
                 }
             }
             sendPromptInternal(
                 historyOverride = preservedHistory,
                 promptOverride = clean,
-                attachmentsOverride = cachedAttachments
+                attachmentsOverride = cachedAttachments,
+                bypassDebounce = true
             )
         }
     }
@@ -1307,10 +1338,16 @@ class StudioViewModel(
         val messages = (activeMessagesState.value as? CloudUiState.Success)?.data ?: return
         if (messages.isEmpty()) return
         if (_generationState.value is GenerationUiState.Thinking ||
-            _generationState.value is GenerationUiState.Streaming
+            _generationState.value is GenerationUiState.Streaming ||
+            activeGenerationJob?.isActive == true
         ) {
             return
         }
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSendAttemptMs < 550L) {
+            return
+        }
+        lastSendAttemptMs = nowMs
 
         val lastModelMsg = messages.lastOrNull()?.takeIf { it.role == "model" }
         val priorMessages = if (lastModelMsg != null) messages.dropLast(1) else messages
@@ -1359,7 +1396,9 @@ class StudioViewModel(
                         stylePreset = config.imageStylePreset,
                         negativeHint = config.imageNegativeHint
                     )
-                    prefsRepository.recordAiUsage(generated.modelUsed, generated.tokenUsage)
+                    viewModelScope.launch {
+                        prefsRepository.recordAiUsage(generated.modelUsed, generated.tokenUsage)
+                    }
                     val fileName = "ai_studio_${System.currentTimeMillis()}.jpg"
                     val (imageMeta, _) = LocalMediaCache.saveGeneratedBitmap(
                         context = appContext,
@@ -1375,8 +1414,9 @@ class StudioViewModel(
                         modelUsed = generated.modelUsed,
                         attachments = listOf(imageMeta)
                     ).onSuccess { msgId ->
-                        _messageTelemetry.value = _messageTelemetry.value + (
-                            msgId to MessageTelemetry(
+                        recordMessageTelemetry(
+                            msgId,
+                            MessageTelemetry(
                                 durationMs = generated.durationMs,
                                 tokenUsage = generated.tokenUsage
                             )
@@ -1424,7 +1464,9 @@ class StudioViewModel(
                     }
                 }
 
-                prefsRepository.recordAiUsage(usedModel, finalTelemetry.tokenUsage)
+                viewModelScope.launch {
+                    prefsRepository.recordAiUsage(usedModel, finalTelemetry.tokenUsage)
+                }
 
                 if (finalReply.isBlank()) {
                     _generationState.value = GenerationUiState.Error("Модель вернула пустой ответ.")
@@ -1439,7 +1481,7 @@ class StudioViewModel(
                     modelUsed = usedModel,
                     attachments = emptyList()
                 ).onSuccess { msgId ->
-                    _messageTelemetry.value = _messageTelemetry.value + (msgId to finalTelemetry)
+                    recordMessageTelemetry(msgId, finalTelemetry)
                     if (prefs.autoSpeakReplies) {
                         ttsController.toggleSpeak(msgId, finalReply, speechRate = prefs.ttsSpeed)
                     }

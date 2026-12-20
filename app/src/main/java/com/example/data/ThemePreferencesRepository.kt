@@ -38,6 +38,14 @@ private val Context.studioPrefsDataStore: DataStore<Preferences> by preferencesD
 )
 
 @Immutable
+data class AppRootThemePreferences(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColorsEnabled: Boolean = true,
+    val ambientBlurEnabled: Boolean = true,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM
+)
+
+@Immutable
 data class StudioUserPreferences(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColorsEnabled: Boolean = true,
@@ -55,6 +63,27 @@ data class StudioUserPreferences(
     val bookmarkedReplies: List<BookmarkedReply> = emptyList()
 )
 
+private class RawJsonCache<T>(private val parser: (String) -> List<T>) {
+    @Volatile
+    private var lastRaw: String? = null
+    @Volatile
+    private var lastValue: List<T> = emptyList()
+
+    fun get(raw: String?): List<T> {
+        if (raw.isNullOrBlank()) {
+            lastRaw = null
+            lastValue = emptyList()
+            return emptyList()
+        }
+        val cachedRaw = lastRaw
+        if (cachedRaw == raw) return lastValue
+        val parsed = parser(raw)
+        lastRaw = raw
+        lastValue = parsed
+        return parsed
+    }
+}
+
 class ThemePreferencesRepository(private val context: Context) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val dynamicColorsKey = booleanPreferencesKey("dynamic_colors_enabled")
@@ -71,6 +100,24 @@ class ThemePreferencesRepository(private val context: Context) {
     private val savedAccountsKey = stringPreferencesKey("saved_google_accounts_json")
     private val bookmarksKey = stringPreferencesKey("bookmarked_replies_json")
     private val usageStatsKey = stringPreferencesKey("studio_usage_stats_json")
+
+    private val fewShotCache = RawJsonCache(::decodeFewShotExamples)
+    private val customFunctionsCache = RawJsonCache(::decodeCustomFunctions)
+    private val savedAccountsCache = RawJsonCache(::decodeSavedAccounts)
+    private val bookmarksCache = RawJsonCache(::decodeBookmarkedReplies)
+
+    val rootThemePreferences: Flow<AppRootThemePreferences> = context.studioPrefsDataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs ->
+            AppRootThemePreferences(
+                themeMode = ThemeMode.fromName(prefs[themeModeKey]),
+                dynamicColorsEnabled = prefs[dynamicColorsKey] ?: true,
+                ambientBlurEnabled = prefs[ambientBlurKey] ?: true,
+                appLanguage = AppLanguage.fromName(prefs[appLanguageKey])
+            )
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val themeMode: Flow<ThemeMode> = context.studioPrefsDataStore.data
         .catch { emit(emptyPreferences()) }
@@ -98,10 +145,10 @@ class ThemePreferencesRepository(private val context: Context) {
                 autoSpeakReplies = prefs[autoSpeakKey] ?: false,
                 hapticsEnabled = prefs[hapticsKey] ?: true,
                 compactDensity = prefs[compactDensityKey] ?: false,
-                fewShotExamples = decodeFewShotExamples(prefs[fewShotKey]),
-                customFunctions = decodeCustomFunctions(prefs[customFunctionsKey]),
-                savedAccounts = decodeSavedAccounts(prefs[savedAccountsKey]),
-                bookmarkedReplies = decodeBookmarkedReplies(prefs[bookmarksKey])
+                fewShotExamples = fewShotCache.get(prefs[fewShotKey]),
+                customFunctions = customFunctionsCache.get(prefs[customFunctionsKey]),
+                savedAccounts = savedAccountsCache.get(prefs[savedAccountsKey]),
+                bookmarkedReplies = bookmarksCache.get(prefs[bookmarksKey])
             )
         }
         .distinctUntilChanged()

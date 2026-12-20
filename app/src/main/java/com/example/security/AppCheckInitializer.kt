@@ -10,10 +10,13 @@ import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
 
@@ -33,10 +36,48 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 // Firebase App Check emits Base64("{\"error\":\"UNKNOWN_ERROR\"}") = "eyJlcnJvciI..." when attestation fails internally.
 private const val DUMMY_ERROR_TOKEN_PREFIX = "eyJlcnJvciI"
+internal const val APP_CHECK_RECOVERY_COOLDOWN_MS = 25_000L
+internal const val APP_CHECK_RATE_LIMIT_COOLDOWN_MS = 60_000L
 
 @Volatile
 private var installedProcessSignature: String? = null
+@Volatile
+private var lastRecoveryAttemptMs: Long = 0L
+@Volatile
+private var rateLimitedUntilMs: Long = 0L
+private val appCheckInitLock = Any()
+@Volatile
+private var appCheckInitDeferred: CompletableDeferred<Unit>? = null
 private val appCheckRecoveryMutex = Mutex()
+
+/**
+ * Pure helper to determine whether a forced App Check recovery pass is permitted outside cooldown.
+ */
+internal fun shouldAttemptAppCheckRecovery(
+    nowMs: Long,
+    lastAttemptMs: Long,
+    rateLimitUntilMs: Long = 0L,
+    cooldownMs: Long = APP_CHECK_RECOVERY_COOLDOWN_MS
+): Boolean {
+    if (nowMs < rateLimitUntilMs) return false
+    if (lastAttemptMs <= 0L) return true
+    return (nowMs - lastAttemptMs) >= cooldownMs
+}
+
+/**
+ * Detects Firebase App Check / backend throttling messages that must NOT be immediately retried.
+ */
+internal fun isAppCheckRateLimitedError(message: String?): Boolean {
+    if (message.isNullOrBlank()) return false
+    val lower = message.lowercase()
+    return "too many attempts" in lower ||
+        "too_many_requests" in lower ||
+        "too many requests" in lower ||
+        "resource_exhausted" in lower ||
+        "quota_exceeded" in lower ||
+        "rate limit" in lower ||
+        "429" in lower
+}
 
 enum class AppCheckProviderMode(val label: String, val subtitle: String) {
     RECAPTCHA_AUTO(
@@ -121,6 +162,8 @@ fun setAppCheckProviderMode(context: Context, mode: AppCheckProviderMode) {
         debugPrefs.edit().putBoolean(DEBUG_FROM_INTENT_KEY, false).commit()
         clearCachedTokenStore(appContext, persistenceKey)
         installedProcessSignature = null
+        lastRecoveryAttemptMs = 0L
+        rateLimitedUntilMs = 0L
         installActiveProviderFactory(appContext, persistenceKey, forceReinstall = true)
     }
 }
@@ -200,6 +243,28 @@ private fun installActiveProviderFactory(
     }
 }
 
+fun hasDebugAppCheckIntentExtra(intent: Intent?): Boolean =
+    BuildConfig.DEBUG && !intent?.getStringExtra(DEBUG_TOKEN_EXTRA).isNullOrEmpty()
+
+/**
+ * Starts App Check initialization on [Dispatchers.IO] without blocking Activity.onCreate()
+ * or the first rendered frame. Subsequent [ensureValidAppCheckToken] calls await completion.
+ */
+suspend fun configureAppCheckAsync(context: Context, intent: Intent?) {
+    val deferred = synchronized(appCheckInitLock) {
+        appCheckInitDeferred ?: CompletableDeferred<Unit>().also { appCheckInitDeferred = it }
+    }
+    if (deferred.isCompleted) return
+    val appContext = context.applicationContext
+    withContext(Dispatchers.IO) {
+        try {
+            configureAppCheck(appContext, intent)
+        } finally {
+            deferred.complete(Unit)
+        }
+    }
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         val appContext = context.applicationContext
@@ -237,6 +302,9 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
                     installedProcessSignature = sig
                 }
+                synchronized(appCheckInitLock) {
+                    (appCheckInitDeferred ?: CompletableDeferred<Unit>().also { appCheckInitDeferred = it }).complete(Unit)
+                }
                 Log.d(TAG, "App Check debug secret configured from Intent; DebugAppCheckProviderFactory installed.")
                 return
             }
@@ -244,11 +312,17 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
         val alreadyInstalled = installedProcessSignature != null
         val sig = installActiveProviderFactory(appContext, persistenceKey, forceReinstall = false)
+        synchronized(appCheckInitLock) {
+            (appCheckInitDeferred ?: CompletableDeferred<Unit>().also { appCheckInitDeferred = it }).complete(Unit)
+        }
         if (!alreadyInstalled && sig.startsWith("RECAPTCHA:")) {
             warmUpAppCheckAsync(appContext)
             Log.d(TAG, "RecaptchaAppCheckProviderFactory installed & warming up.")
         }
     } catch (e: Throwable) {
+        synchronized(appCheckInitLock) {
+            appCheckInitDeferred?.complete(Unit)
+        }
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }
@@ -311,15 +385,21 @@ private suspend fun probeRecaptchaFailureDetail(appContext: Context): String? {
 
 /**
  * Ensures a genuine, non-dummy, non-expired App Check JWT is available.
- * If [forceRefresh] is true or the cached token is missing/expired/dummy (`eyJlcnJvciI...`),
- * clears the cached App Check store, re-installs the provider factory, and retries cleanly.
+ * Rate-limits forced recovery passes so repeated sends or 403 responses never trigger
+ * Firebase App Check "Too many attempts" throttling storms.
  */
 suspend fun ensureValidAppCheckToken(
     context: Context,
-    forceRefresh: Boolean = false
+    forceRefresh: Boolean = false,
+    ignoreCooldown: Boolean = false
 ): Result<String> {
     val appContext = context.applicationContext
     val customPrefs = appContext.getSharedPreferences(CUSTOM_PREFS_NAME, Context.MODE_PRIVATE)
+
+    val pendingInit = appCheckInitDeferred
+    if (pendingInit != null && !pendingInit.isCompleted) {
+        runCatching { withTimeout(6_000L) { pendingInit.await() } }
+    }
 
     return appCheckRecoveryMutex.withLock {
         try {
@@ -329,15 +409,17 @@ suspend fun ensureValidAppCheckToken(
             val persistenceKey = FirebaseApp.getInstance().persistenceKey
             installActiveProviderFactory(appContext, persistenceKey, forceReinstall = false)
 
+            // Always try cached token first when not explicitly forcing refresh.
             if (!forceRefresh) {
                 val cachedAttempt = runCatching {
-                    withTimeout(10_000L) {
+                    withTimeout(8_000L) {
                         FirebaseAppCheck.getInstance().getAppCheckToken(false).await()
                     }
                 }.getOrNull()
 
                 if (cachedAttempt != null && isValidAppCheckJwt(cachedAttempt.token, cachedAttempt.expireTimeMillis)) {
                     val prefix = cachedAttempt.token.take(10)
+                    rateLimitedUntilMs = 0L
                     customPrefs.edit()
                         .putString(KEY_LAST_STATUS, "Активен ($prefix…)")
                         .remove(KEY_LAST_ERROR)
@@ -347,61 +429,96 @@ suspend fun ensureValidAppCheckToken(
                 }
             }
 
-            // First try a clean refresh on the already-installed provider before clearing stores and reinstalling.
-            val directRefresh = runCatching {
-                withTimeout(12_000L) {
+            val nowMs = System.currentTimeMillis()
+            if (!ignoreCooldown && nowMs < rateLimitedUntilMs) {
+                val waitSec = ((rateLimitedUntilMs - nowMs + 999L) / 1000L).coerceAtLeast(1L)
+                val msg = "Слишком много попыток обновления App Check. Подождите ~$waitSec сек и повторите."
+                customPrefs.edit()
+                    .putString(KEY_LAST_STATUS, "Пауза защиты (лимит попыток)")
+                    .putString(KEY_LAST_ERROR, msg)
+                    .apply()
+                return@withLock Result.failure(IllegalStateException(msg))
+            }
+
+            if (forceRefresh && !ignoreCooldown && !shouldAttemptAppCheckRecovery(nowMs, lastRecoveryAttemptMs, rateLimitedUntilMs)) {
+                val prevError = customPrefs.getString(KEY_LAST_ERROR, null)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Недавняя попытка обновления App Check не удалась. Подождите несколько секунд."
+                return@withLock Result.failure(IllegalStateException(prevError))
+            }
+
+            lastRecoveryAttemptMs = nowMs
+
+            // Step 1: Single clean refresh on the already-installed provider (never wipe store first).
+            val directAttempt = runCatching {
+                withTimeout(10_000L) {
                     FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
                 }
-            }.getOrNull()
-            if (directRefresh != null && isValidAppCheckJwt(directRefresh.token, directRefresh.expireTimeMillis)) {
-                val prefix = directRefresh.token.take(10)
+            }
+            val directToken = directAttempt.getOrNull()
+            if (directToken != null && isValidAppCheckJwt(directToken.token, directToken.expireTimeMillis)) {
+                val prefix = directToken.token.take(10)
+                rateLimitedUntilMs = 0L
                 customPrefs.edit()
                     .putString(KEY_LAST_STATUS, "Активен (обновлен: $prefix…)")
                     .remove(KEY_LAST_ERROR)
                     .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
                     .apply()
-                return@withLock Result.success(directRefresh.token)
+                return@withLock Result.success(directToken.token)
             }
 
-            // Recovery pass: clear possibly corrupted/expired store, re-install provider factory, and request fresh JWT
+            val directError = directAttempt.exceptionOrNull()
+            val directErrText = directError?.localizedMessage ?: directError?.message
+            if (isAppCheckRateLimitedError(directErrText)) {
+                rateLimitedUntilMs = System.currentTimeMillis() + APP_CHECK_RATE_LIMIT_COOLDOWN_MS
+                val msg = "Слишком много попыток проверки App Check (Too many attempts). Подождите 1 минуту перед следующим запросом."
+                customPrefs.edit()
+                    .putString(KEY_LAST_STATUS, "Пауза защиты (лимит попыток)")
+                    .putString(KEY_LAST_ERROR, msg)
+                    .apply()
+                return@withLock Result.failure(IllegalStateException(msg, directError))
+            }
+
+            // Step 2: At most ONE recovery reinstall pass (no double store wipe, no multi-attempt loop).
             clearCachedTokenStore(appContext, persistenceKey)
             val activeSig = installActiveProviderFactory(appContext, persistenceKey, forceReinstall = true)
-            delay(350L)
+            delay(400L)
 
-            var lastException: Throwable? = null
-            var lastTokenRaw: String? = null
-            for (attempt in 0..1) {
-                val attemptRes = runCatching {
-                    withTimeout(14_000L) {
-                        FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
-                    }
-                }
-                val tokenObj = attemptRes.getOrNull()
-                if (tokenObj != null && isValidAppCheckJwt(tokenObj.token, tokenObj.expireTimeMillis)) {
-                    val prefix = tokenObj.token.take(10)
-                    customPrefs.edit()
-                        .putString(KEY_LAST_STATUS, "Активен (обновлен: $prefix…)")
-                        .remove(KEY_LAST_ERROR)
-                        .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
-                        .apply()
-                    return@withLock Result.success(tokenObj.token)
-                }
-                lastTokenRaw = tokenObj?.token
-                lastException = attemptRes.exceptionOrNull()
-                if (attempt == 0) {
-                    clearCachedTokenStore(appContext, persistenceKey)
-                    delay(650L)
+            val recoveryRes = runCatching {
+                withTimeout(12_000L) {
+                    FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
                 }
             }
+            val recoveryToken = recoveryRes.getOrNull()
+            if (recoveryToken != null && isValidAppCheckJwt(recoveryToken.token, recoveryToken.expireTimeMillis)) {
+                val prefix = recoveryToken.token.take(10)
+                rateLimitedUntilMs = 0L
+                customPrefs.edit()
+                    .putString(KEY_LAST_STATUS, "Активен (обновлен: $prefix…)")
+                    .remove(KEY_LAST_ERROR)
+                    .putLong(KEY_LAST_REFRESH_AT, System.currentTimeMillis())
+                    .apply()
+                return@withLock Result.success(recoveryToken.token)
+            }
 
-            val recaptchaDetail = if (activeSig.startsWith("RECAPTCHA:") && lastException == null) {
+            val lastException = recoveryRes.exceptionOrNull() ?: directError
+            val lastTokenRaw = recoveryToken?.token ?: directToken?.token
+            val rawErrMsg = lastException?.localizedMessage ?: lastException?.message
+
+            if (isAppCheckRateLimitedError(rawErrMsg)) {
+                rateLimitedUntilMs = System.currentTimeMillis() + APP_CHECK_RATE_LIMIT_COOLDOWN_MS
+            }
+
+            val recaptchaDetail = if (ignoreCooldown && activeSig.startsWith("RECAPTCHA:") && lastException == null) {
                 probeRecaptchaFailureDetail(appContext)
             } else {
                 null
             }
 
             val diagnosticMessage = when {
-                lastException != null -> lastException.localizedMessage ?: lastException.message ?: "Ошибка App Check"
+                isAppCheckRateLimitedError(rawErrMsg) ->
+                    "Слишком много попыток проверки App Check (Too many attempts). Подождите 1 минуту перед повтором."
+                lastException != null -> rawErrMsg ?: "Ошибка App Check"
                 !recaptchaDetail.isNullOrBlank() -> recaptchaDetail
                 lastTokenRaw?.startsWith(DUMMY_ERROR_TOKEN_PREFIX) == true -> {
                     if (activeSig.startsWith("RECAPTCHA:")) {
@@ -422,6 +539,9 @@ suspend fun ensureValidAppCheckToken(
             throw e
         } catch (t: Throwable) {
             val msg = t.localizedMessage ?: t.message ?: "Не удалось получить токен"
+            if (isAppCheckRateLimitedError(msg)) {
+                rateLimitedUntilMs = System.currentTimeMillis() + APP_CHECK_RATE_LIMIT_COOLDOWN_MS
+            }
             customPrefs.edit()
                 .putString(KEY_LAST_STATUS, "Ошибка аттестации")
                 .putString(KEY_LAST_ERROR, msg)
@@ -432,7 +552,7 @@ suspend fun ensureValidAppCheckToken(
 }
 
 suspend fun forceRefreshAppCheckToken(context: Context): Result<String> {
-    return ensureValidAppCheckToken(context, forceRefresh = true).map { token ->
+    return ensureValidAppCheckToken(context, forceRefresh = true, ignoreCooldown = true).map { token ->
         "Токен App Check подтвержден (${token.take(10)}…)"
     }
 }

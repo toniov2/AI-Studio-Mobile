@@ -41,6 +41,10 @@ object LocalMediaCache {
         thumbnailCache.resize(DevicePerformanceProfile.thumbnailCacheBytes)
     }
 
+    fun evictAll() {
+        thumbnailCache.evictAll()
+    }
+
     @Suppress("DEPRECATION")
     fun trimMemory(level: Int) {
         when {
@@ -67,13 +71,15 @@ object LocalMediaCache {
         return dir
     }
 
+    private val FILE_NAME_SANITIZE_REGEX = Regex("[^a-zA-Z0-9._-]")
+
     private fun cacheFileName(name: String, sizeBytes: Long): String {
-        val sanitized = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
+        val sanitized = name.replace(FILE_NAME_SANITIZE_REGEX, "_").take(80)
         return "${sizeBytes}_${sanitized}.jpg"
     }
 
     private fun binaryCacheFileName(name: String, sizeBytes: Long): String {
-        val sanitized = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
+        val sanitized = name.replace(FILE_NAME_SANITIZE_REGEX, "_").take(80)
         return "${sizeBytes}_${sanitized}.bin"
     }
 
@@ -102,7 +108,6 @@ object LocalMediaCache {
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = preferredConfig
-                    inDither = preferRgb565
                 }
                 return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
             } catch (_: OutOfMemoryError) {
@@ -130,7 +135,6 @@ object LocalMediaCache {
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sample
                     inPreferredConfig = preferredConfig
-                    inDither = preferRgb565
                 }
                 return BitmapFactory.decodeFile(file.absolutePath, opts)
             } catch (_: OutOfMemoryError) {

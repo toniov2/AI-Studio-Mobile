@@ -31,6 +31,10 @@ object DevicePerformanceProfile {
         private set
 
     @Volatile
+    var totalRamBytes: Long = Long.MAX_VALUE
+        private set
+
+    @Volatile
     var isLowRamDevice: Boolean = false
         private set
 
@@ -44,16 +48,27 @@ object DevicePerformanceProfile {
             appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         }.getOrNull()
         val lowRam = am?.isLowRamDevice ?: false
+        val totalRam = runCatching {
+            if (am != null) {
+                val info = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(info)
+                info.totalMem.takeIf { it > 0L } ?: Long.MAX_VALUE
+            } else {
+                Long.MAX_VALUE
+            }
+        }.getOrDefault(Long.MAX_VALUE)
         val maxHeap = Runtime.getRuntime().maxMemory().coerceAtLeast(32L * MIB)
         val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
 
         isLowRamDevice = lowRam
+        totalRamBytes = totalRam
         maxHeapBytes = maxHeap
         cpuCores = cores
         tier = resolveTier(
             maxHeapBytes = maxHeap,
             isLowRamDevice = lowRam,
-            cpuCores = cores
+            cpuCores = cores,
+            totalRamBytes = totalRam
         )
         initialized = true
     }
@@ -65,7 +80,7 @@ object DevicePerformanceProfile {
         get() = tier == PerformanceTier.LEGACY_LOW_RAM
 
     val thumbnailCacheBytes: Int
-        get() = computeThumbnailCacheBytes(maxHeapBytes, isLowRamDevice)
+        get() = computeThumbnailCacheBytes(maxHeapBytes, isLowRamDevice, totalRamBytes)
 
     val thumbnailMaxDimensionPx: Int
         get() = computeThumbnailMaxDimensionPx(tier)
@@ -88,21 +103,28 @@ object DevicePerformanceProfile {
     internal fun resolveTier(
         maxHeapBytes: Long,
         isLowRamDevice: Boolean,
-        cpuCores: Int
+        cpuCores: Int,
+        totalRamBytes: Long = Long.MAX_VALUE
     ): PerformanceTier {
         val heapMb = maxHeapBytes / MIB
+        val ramMb = if (totalRamBytes == Long.MAX_VALUE) Long.MAX_VALUE else totalRamBytes / MIB
         return when {
-            isLowRamDevice || heapMb <= 192L || cpuCores <= 2 -> PerformanceTier.LEGACY_LOW_RAM
-            heapMb <= 320L || cpuCores <= 4 -> PerformanceTier.MID_TIER
+            isLowRamDevice || ramMb <= 2300L || heapMb <= 192L || cpuCores <= 2 -> PerformanceTier.LEGACY_LOW_RAM
+            ramMb <= 3400L || heapMb <= 320L || cpuCores <= 4 -> PerformanceTier.MID_TIER
             else -> PerformanceTier.MODERN
         }
     }
 
-    internal fun computeThumbnailCacheBytes(maxHeapBytes: Long, isLowRamDevice: Boolean): Int {
+    internal fun computeThumbnailCacheBytes(
+        maxHeapBytes: Long,
+        isLowRamDevice: Boolean,
+        totalRamBytes: Long = Long.MAX_VALUE
+    ): Int {
         val heapMb = (maxHeapBytes / MIB).coerceAtLeast(32L)
+        val ramMb = if (totalRamBytes == Long.MAX_VALUE) Long.MAX_VALUE else totalRamBytes / MIB
         return when {
-            isLowRamDevice || heapMb <= 192L -> (4 * 1024 * 1024)
-            heapMb <= 320L -> (8 * 1024 * 1024)
+            isLowRamDevice || ramMb <= 2300L || heapMb <= 192L -> (3 * 1024 * 1024)
+            ramMb <= 3400L || heapMb <= 320L -> (6 * 1024 * 1024)
             else -> {
                 val dynamicCap = (maxHeapBytes * 0.05).roundToInt()
                 dynamicCap.coerceIn(8 * 1024 * 1024, 16 * 1024 * 1024)
@@ -111,31 +133,31 @@ object DevicePerformanceProfile {
     }
 
     internal fun computeThumbnailMaxDimensionPx(tier: PerformanceTier): Int = when (tier) {
-        PerformanceTier.LEGACY_LOW_RAM -> 320
-        PerformanceTier.MID_TIER -> 440
+        PerformanceTier.LEGACY_LOW_RAM -> 288
+        PerformanceTier.MID_TIER -> 420
         PerformanceTier.MODERN -> 512
     }
 
     internal fun computeFullscreenImageMaxDimensionPx(tier: PerformanceTier): Int = when (tier) {
-        PerformanceTier.LEGACY_LOW_RAM -> 1024
+        PerformanceTier.LEGACY_LOW_RAM -> 960
         PerformanceTier.MID_TIER -> 1280
         PerformanceTier.MODERN -> 1600
     }
 
     internal fun computeAttachmentImageMaxDimensionPx(tier: PerformanceTier): Int = when (tier) {
-        PerformanceTier.LEGACY_LOW_RAM -> 1200
+        PerformanceTier.LEGACY_LOW_RAM -> 1120
         PerformanceTier.MID_TIER -> 1440
         PerformanceTier.MODERN -> 1600
     }
 
     internal fun computeCoilMemoryCachePercent(tier: PerformanceTier): Double = when (tier) {
-        PerformanceTier.LEGACY_LOW_RAM -> 0.10
-        PerformanceTier.MID_TIER -> 0.15
+        PerformanceTier.LEGACY_LOW_RAM -> 0.08
+        PerformanceTier.MID_TIER -> 0.14
         PerformanceTier.MODERN -> 0.20
     }
 
     internal fun computeCoilDiskCacheBytes(tier: PerformanceTier): Long = when (tier) {
-        PerformanceTier.LEGACY_LOW_RAM -> 16L * MIB
+        PerformanceTier.LEGACY_LOW_RAM -> 12L * MIB
         PerformanceTier.MID_TIER -> 24L * MIB
         PerformanceTier.MODERN -> 32L * MIB
     }

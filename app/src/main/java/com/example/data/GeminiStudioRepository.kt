@@ -380,8 +380,28 @@ class GeminiStudioRepository {
         )
     }
 
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
+    internal fun isRateLimitOrTooManyAttempts(raw: String): Boolean {
+        if (raw.isBlank()) return false
+        val lower = raw.lowercase()
+        return "too many attempts" in lower ||
+            "too_many_requests" in lower ||
+            "too many requests" in lower ||
+            "resource_exhausted" in lower ||
+            "quota_exceeded" in lower ||
+            "rate limit" in lower ||
+            "429" in lower
+    }
+
+    internal fun isTransientAiFailure(e: Exception): Boolean {
+        // Never immediately fire a fallback request on quota / 429 / "too many attempts" throttling.
+        if (e is QuotaExceededException) {
+            return false
+        }
+        val chain = collectErrorChain(e)
+        if (isRateLimitOrTooManyAttempts(chain)) {
+            return false
+        }
+        if (e is RequestTimeoutException) {
             return true
         }
         if (e is ServerException) {
@@ -396,14 +416,9 @@ class GeminiStudioRepository {
     }
 
     private fun isAppCheckOr403Failure(e: Throwable): Boolean {
-        val raw = buildString {
-            var cur: Throwable? = e
-            var depth = 0
-            while (cur != null && depth < 5) {
-                append(' ').append(cur.message.orEmpty())
-                cur = cur.cause
-                depth++
-            }
+        val raw = collectErrorChain(e)
+        if (isRateLimitOrTooManyAttempts(raw)) {
+            return false
         }
         return raw.contains("app check", ignoreCase = true) ||
             raw.contains("403") ||
@@ -415,7 +430,11 @@ class GeminiStudioRepository {
 
     private suspend fun ensureAppCheckReady(forceRefresh: Boolean = false) {
         val appContext = resolveAppContext() ?: return
-        val result = ensureValidAppCheckToken(appContext, forceRefresh = forceRefresh)
+        val result = ensureValidAppCheckToken(
+            context = appContext,
+            forceRefresh = forceRefresh,
+            ignoreCooldown = false
+        )
         if (result.isFailure) {
             val err = result.exceptionOrNull()
             Log.w(
@@ -1149,6 +1168,10 @@ class GeminiStudioRepository {
                 chain.contains("pay-as-you-go", ignoreCase = true) ||
                 chain.contains("failed_precondition", ignoreCase = true) ->
                 "Эта модель или функция (например, генерация изображений Nano Banana) требует платного тарифа Firebase Blaze. Переключитесь на бесплатные текстовые модели Spark."
+            chain.contains("too many attempts", ignoreCase = true) ||
+                chain.contains("too_many_requests", ignoreCase = true) ||
+                chain.contains("too many requests", ignoreCase = true) ->
+                "Слишком много попыток запроса. Подождите 30–60 секунд перед следующей отправкой, чтобы сбросилась защита от повторов."
             chain.contains("403") ||
                 chain.contains("app check", ignoreCase = true) ||
                 chain.contains("recaptcha", ignoreCase = true) ||
@@ -1175,7 +1198,7 @@ class GeminiStudioRepository {
                 chain.contains("must alternate", ignoreCase = true) ->
                 "Некорректный параметр запроса (400): ${raw.trim().take(180).ifBlank { "проверьте выбранную модель, JSON-схему или историю диалога." }}"
             e is QuotaExceededException || chain.contains("429") ->
-                "Превышен лимит запросов (429). Подождите несколько секунд или переключитесь на Gemini 3.5 Flash-Lite."
+                "Превышен лимит запросов (429). Подождите 30–60 секунд или переключитесь на Gemini 3.5 Flash-Lite."
             chain.contains("503") || chain.contains("unavailable", ignoreCase = true) || chain.contains("overloaded", ignoreCase = true) ->
                 "Сервер Gemini временно перегружен (503). Повторите запрос через пару секунд или выберите Flash-Lite."
             e is TimeoutCancellationException || e is RequestTimeoutException || chain.contains("504") || chain.contains("deadline exceeded", ignoreCase = true) ->
