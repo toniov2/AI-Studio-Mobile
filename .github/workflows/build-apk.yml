@@ -57,7 +57,7 @@ jobs:
             SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           fi
 
-          { yes || true; } | "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1
+          { yes || true; } | "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
           if [ ! -d "$SDK_ROOT/platforms/android-36.1" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ] || [ ! -d "$SDK_ROOT/platform-tools" ]; then
             "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
           else
@@ -66,6 +66,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
       - name: Restore debug keystore
         env:
@@ -115,12 +117,15 @@ jobs:
           fi
 
       - name: Build Signed Release APK (if release secrets configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Release signing secrets (KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD) not configured; skipping assembleRelease."
+            exit 0
+          fi
           printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > my-upload-key.jks
           [ -s my-upload-key.jks ] || { echo "::error::Decoded my-upload-key.jks is empty."; exit 1; }
           chmod 600 my-upload-key.jks
